@@ -7,8 +7,11 @@ printjson(db.user_event.aggregate([
   { $group: { _id: "$payload.keyword_norm",
               searches: { $sum: 1 },
               sessions: { $addToSet: "$session_key" },
-              type_ids: { $addToSet: "$payload.filters.type_id" } } },
-  { $project: { _id: 0, keyword: "$_id", searches: 1, sessions: { $size: "$sessions" }, type_ids: 1 } },
+              type_ids: { $push: "$payload.filters.type_ids" } } },
+  { $project: { _id: 0, keyword: "$_id", searches: 1, sessions: { $size: "$sessions" },
+                // 每次搜尋勾選的種類是陣列，合併成不重複的種類清單
+                type_ids: { $reduce: { input: "$type_ids", initialValue: [],
+                                       in: { $setUnion: ["$$value", "$$this"] } } } } },
   { $sort: { sessions: -1, searches: -1 } },
   { $limit: 15 }
 ]).toArray());

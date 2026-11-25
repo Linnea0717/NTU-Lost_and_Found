@@ -3,7 +3,7 @@
 ## 檔案關係
 
 ```
-data/user_events.jsonl          ← 資料本體（17,579 筆，一行一筆 JSON）
+data/user_events.jsonl          ← 資料本體（17,680 筆，一行一筆 JSON）
         │
         │  python nosql/import_user_events.py   （清空 → 匯入 → 建 index）
         ▼
@@ -25,7 +25,7 @@ MongoDB Atlas：lost_and_found.user_event
 ## 位置
 
 - Atlas 叢集 `lostfound` → 資料庫 `lost_and_found` → collection `user_event`
-- 共 17,579 筆：`search` 16,554 筆、`view_listing` 1,025 筆
+- 共 17,680 筆：`search` 16,863 筆、`view_listing` 817 筆
 - ⚠️ 叢集裡另有舊的 `ntu_lost_found.user_events`（5 筆範例），後端請連 `lost_and_found.user_event`，舊的可刪
 
 ## 共通欄位
@@ -58,7 +58,7 @@ MongoDB Atlas：lost_and_found.user_event
     "keyword": "雨傘 ",
     "keyword_norm": "雨傘",
     "filters": {
-      "type_id": null,
+      "type_ids": [],
       "building_ids": [],
       "colors": [],
       "found_date_from": null,
@@ -72,7 +72,7 @@ MongoDB Atlas：lost_and_found.user_event
 - `keyword`：使用者原始輸入；`keyword_norm`：正規化後的關鍵字，分析用這個欄位分組
   - 規則：NFKC（全形轉半形）→ 去頭尾空白 → 英文轉小寫 → 合併連續空白
   - 沒輸入關鍵字時兩者都是 `null`
-- `filters`：未使用的條件為 `null` 或空陣列
+- `filters`：未使用的條件為 `null` 或空陣列；`type_ids`、`building_ids`、`colors` 都可複選（例如錢包＋證件 `["TYPE16", "TYPE03"]`）
 - `result_count`：搜尋結果筆數
 
 ### `view_listing`：瀏覽販售商品詳情
@@ -119,7 +119,7 @@ MongoDB Atlas：lost_and_found.user_event
 
 | API query | `payload.filters` |
 | --- | --- |
-| `type_id`（可多選） | `type_id`（單值） |
+| `type_id`（可多選） | `type_ids` |
 | `building_id`（可多選） | `building_ids` |
 | `color`（可多選） | `colors` |
 | `found_from`、`found_to` | `found_date_from`、`found_date_to` |
