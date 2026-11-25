@@ -88,6 +88,7 @@ Schema 與 API 變更：
 ## 3. 資料量擴充
 
 > meander: 我是覺得這個完全可以之後再想
+>
 > Peggy: 效能分析應該可以本機灌資料做就好，supabase 免費量沒辦法到那麼多筆
 
 現況：`item` 17,139 筆、`item_status` 約 4.5 萬筆。課程規格寫效能分析「應該會需要幾百萬筆」資料，此項屬於「資料庫效能與實作」15 分。
@@ -104,6 +105,7 @@ Schema 與 API 變更：
 ## 4. `item` 的 index
 
 > meander: 可能要等後端這邊定好 api 才知道確切需要哪些 index
+>
 > Peggy: `(current_status, record_time DESC)` 感覺會需要，其他要等拿資料測試
 
 現況：`item` 除 PK 外沒有任何 index。
