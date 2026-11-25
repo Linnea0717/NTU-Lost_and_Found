@@ -1,0 +1,6 @@
+.env
+*.env
+!db/.env.example
+.DS_Store
+__pycache__/
+.Rhistory
