@@ -167,12 +167,11 @@
 
 在本系統中，一般使用者可以執行以下功能：
 
-
 + *帳號註冊與登入：* 所有人皆可自行註冊帳號並登入，不限臺大教職員生。未登入者可瀏覽公開的拾獲物品資訊及提出認領，但須登入才能使用失物追蹤與逾期物品預約購買功能。
 
 + *查詢拾獲物品：* 使用者可以瀏覽各官方機構登記的拾獲物品，並依照物品名稱、類別、顏色、拾獲日期及建築物等條件進行篩選，查看物品詳細資訊、目前狀態及負責管理的官方機構。
 
-+ *追蹤遺失物品：* 使用者可以建立多筆個人的遺失物品追蹤條件，設定物品類別、拾獲建築物、關鍵字、顏色及追蹤期限等資訊。物品類別及建築物可以不指定，代表不限制該條件。建築物清單中另有「其他」選項，代表校外或未列在清單中的地點（例如總圖後草地、公館捷運站）；建立追蹤時，介面會以提示文字說明「其他」只涵蓋清單以外的地點，若想不限地點則不要勾選任何建築物。系統會記錄追蹤建立時間、到期時間及目前狀態，並允許使用者手動暫停追蹤。追蹤期限從建立日的隔天開始計算，追蹤狀態包含有效（active）、暫停（paused）、到期（expired）及已找到（found）。
++ *追蹤遺失物品：* 使用者可以建立多筆個人的遺失物品追蹤條件，設定物品類別、拾獲建築物、關鍵字、顏色及追蹤期限等資訊。物品類別及建築物可以不指定，代表不限制該條件，也可以複選，例如錢包裡有證件時，可同時勾選錢包與證件類別。建築物清單中另有「其他」選項，代表校外或未列在清單中的地點（例如總圖後草地、公館捷運站）；建立追蹤時，介面會以提示文字說明「其他」只涵蓋清單以外的地點，若想不限地點則不要勾選任何建築物。系統會記錄追蹤建立時間、到期時間及目前狀態，並允許使用者手動暫停追蹤。追蹤期限從建立日的隔天開始計算，到期時間為期滿隔日的 00:00（例如 11 月 24 日建立、追蹤 30 天，於 12 月 25 日 00:00 到期），追蹤狀態包含有效（active）、暫停（paused）、到期（expired）及已找到（found）。
 
 + *接收失物提醒信件：* 系統每天 18:00 自動檢查有效的追蹤條件，依照物品登記時間，找出新登記且符合物品類別、建築物、關鍵字及顏色等條件的拾獲物品。若有符合條件的物品，系統會將同一追蹤條件下的所有符合物品整合為一封電子郵件寄送給使用者，並記錄通知紀錄，避免同一追蹤條件重複通知相同物品。
 
@@ -190,6 +189,7 @@
 + *登錄與管理拾獲物品：* 官方機構可以新增拾獲物品資訊，包括物品名稱、類別、顏色、實際拾獲時間、完成登記時間、拾獲建築物、樓層、詳細地點描述及外觀描述，並記錄負責管理的 Authority 帳號、物品目前狀態及狀態更新時間。物品初次登記時，狀態為「招領中」，後續則依認領、逾期、販售或丟棄流程更新。
 
 + *確認認領與登錄領回紀錄：* 官方機構依據認領者提供的身分、聯絡資料、物品特徵及相關證明，確認其是否為物品所有人。確認無誤後，登錄認領者資料及認領時間，建立成功認領紀錄，並將物品狀態更新為「已領回」。每件物品最多只能有一筆成功認領紀錄，完成認領後不再進入販售或丟棄流程。
+
 
 + *管理逾期未領物品：* 系統會根據物品類別的認領期限及逾期處理規則，自動判斷物品是否符合販售或丟棄條件，並透過管理介面分別列出當日可安排上架販售及待丟棄的物品，提醒官方機構進行後續處理。官方機構可依據清單安排販售場次，或於實際處分物品後將物品狀態由「待處分」更新為「已處分」，確保系統紀錄與實際處理情況一致。
 
@@ -263,7 +263,7 @@
     rel_ship([Is_A], name: <ia>),
     part(<us>, <ia>, card: "1"), part(<au>, <ia>, card: "1", total: true),
     rel_ship([track_type], name: <tt>),
-    part(<mt>, <tt>, card: "N"), part(<ty>, <tt>, card: "1"),
+    part(<mt>, <tt>, card: "N"), part(<ty>, <tt>, card: "N"),
     rel_ship([for_track], name: <ft>),
     part(<nt>, <ft>, card: "N", total: true), part(<mt>, <ft>, card: "1"),
     rel_ship([track_building], name: <tb>),
@@ -295,12 +295,12 @@
 - *狀態紀錄*：物品的每次狀態變更記錄在 weak entity `ITEM_STATUS`，以更新時間 `last_update_time` 作為 partial key。每件物品登記時就有第一筆「招領中」，因此 `ITEM` 是 total participation。`ITEM` 上的 `current_status` 是最新一筆狀態，為了查詢效率而保留。
 - *販售規則*：只有能販售的種類才有販售規則，因此設計成依附在 `TYPE` 的 weak entity `SELL_RULE`，兩者一對一。
 - *領回*：領回紀錄 `ITEM_RECLAIMED` 依附在物品上，一件物品最多被領回一次，記錄領取人的學號（非學生可為空）、姓名、電話與證件末四碼。領回紀錄不直接連到 `USER`，以免增加管理室登記時的負擔，做個人遺失統計時，再以領取人的電話比對 `USER.phone_number`，比對不到就視為非系統用戶。
-- *失物追蹤*：會員可以建立多筆追蹤（`TRACKS`）。追蹤條件中的種類可以不指定（空值代表「全部」）；建築則可以指定多棟，因此 `MEMBER_TRACK` 與 `BUILDING` 透過 `TRACK_BUILDING` 形成多對多關係，沒有指定建築代表不限建築。種類與建築都可以不指定，因此 `MEMBER_TRACK` 在 `TRACK_TYPE` 與 `TRACK_BUILDING` 中是 partial participation。符合條件的新物品會產生通知 `NOTIFICATION`，每筆通知連到一筆追蹤與一件物品。一筆追蹤可以設定多個關鍵字與多個顏色，因此 `keyword` 與 `color` 是多值屬性；追蹤天數由會員自行設定，`expires_at` 記錄到期時間。
+- *失物追蹤*：會員可以建立多筆追蹤（`TRACKS`）。追蹤條件中的種類與建築都可以複選，因此 `MEMBER_TRACK` 分別與 `TYPE`、`BUILDING` 透過 `TRACK_TYPE`、`TRACK_BUILDING` 形成多對多關係，沒有指定代表不限種類或建築。種類與建築都可以不指定，因此 `MEMBER_TRACK` 在 `TRACK_TYPE` 與 `TRACK_BUILDING` 中是 partial participation。符合條件的新物品會產生通知 `NOTIFICATION`，每筆通知連到一筆追蹤與一件物品。一筆追蹤可以設定多個關鍵字與多個顏色，因此 `keyword` 與 `color` 是多值屬性；追蹤天數由會員自行設定，`expires_at` 記錄到期時間。
 - *搶購*：官方機構以 `HOSTS` 建立搶購場次 `SELLING_SESSION`。上架品 `SELLING_ITEM` 同時依附在物品與場次上，由兩者的 primary key 共同識別。一件物品若在某場次沒有賣出，可以在其他場次再次上架，因此 `ITEM` 與 `SELLING_ITEM` 是一對多。會員預約購買上架品時會產生一筆交易 `SALE`，以 `sale_id` 識別，記錄下單時間、取貨時間與交易狀態。預約可能被取消或逾期，之後同一件上架品可以再被預約，因此一件上架品可以有多筆交易，`SALE` 設計成獨立的 entity，分別以 `RESERVES` 連到預約的會員、以 `FOR_LISTING` 連到對應的上架品，兩者都是一對多。
 
 == Relational Database Schema Diagram <subsection:schema>
 
-由上節 ER Diagram 經過轉換後，形成由十七個關聯所組成的關聯式資料庫綱要，如 @fig:all-schema 所示。以下說明各關聯的用途、主要的主鍵與外鍵設計，以及系統的重要業務規則。
+由上節 ER Diagram 經過轉換後，形成由十八個關聯所組成的關聯式資料庫綱要，如 @fig:all-schema 所示。以下說明各關聯的用途、主要的主鍵與外鍵設計，以及系統的重要業務規則。
 
 #figure(
   align(center)[
@@ -336,9 +336,9 @@
 
 當物品被領回時，系統會將領回者的相關資訊及領回時間儲存在 `Item_reclaimed`。此關聯以 `item_id` 作為主鍵及外鍵，參考 `Item` 的主鍵，使每件物品至多對應一筆領回紀錄，並將領回資訊與一般物品資料分開管理。
 
-`Member_track` 用來儲存使用者設定的物品追蹤條件，包括追蹤 ID、使用者 ID、物品類型、建立時間、到期時間及追蹤狀態，並以 `track_id` 作為主鍵。其中 `user_id` 參考 `Users` 的主鍵，而 `type_id` 參考 `Type` 的主鍵。每筆追蹤條件必定屬於一位使用者（`user_id` 為 NOT NULL）；若使用者資料列真的被移除，其追蹤條件也會一併刪除（ON DELETE CASCADE），避免留下沒有主人的追蹤。由於一筆追蹤條件可能包含多個建築物、關鍵字及顏色，因此將這三項多值屬性分別拆分為 `TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 及 `TRACK_ITEM_COLORS` 三個關聯。
+`Member_track` 用來儲存使用者設定的物品追蹤條件，包括追蹤 ID、使用者 ID、建立時間、到期時間及追蹤狀態，並以 `track_id` 作為主鍵，其中 `user_id` 參考 `Users` 的主鍵。每筆追蹤條件必定屬於一位使用者（`user_id` 為 NOT NULL）；若使用者資料列真的被移除，其追蹤條件也會一併刪除（ON DELETE CASCADE），避免留下沒有主人的追蹤。由於一筆追蹤條件可能包含多個物品類別、建築物、關鍵字及顏色，因此將這四項分別拆分為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 及 `TRACK_ITEM_COLORS` 四個關聯。
 
-`TRACK_ITEM_BUILDINGS` 以 `(track_id, building_id)` 作為複合主鍵，記錄一筆追蹤條件所涵蓋的建築物；`TRACK_ITEM_KEYWORDS` 以 `(track_id, keyword)` 作為複合主鍵，記錄追蹤關鍵字；`TRACK_ITEM_COLORS` 則以 `(track_id, color)` 作為複合主鍵，記錄追蹤顏色。三個關聯中的 `track_id` 均參考 `Member_track` 的主鍵，而 `TRACK_ITEM_BUILDINGS` 中的 `building_id` 亦參考 `Building` 的主鍵。當追蹤條件未設定特定建築物、關鍵字或顏色時，對應的子關聯不會有該筆 `track_id` 的資料，代表該項條件不受限制。
+`TRACK_ITEM_TYPES` 以 `(track_id, type_id)` 作為複合主鍵，記錄一筆追蹤條件所涵蓋的物品類別；`TRACK_ITEM_BUILDINGS` 以 `(track_id, building_id)` 作為複合主鍵，記錄涵蓋的建築物；`TRACK_ITEM_KEYWORDS` 以 `(track_id, keyword)` 作為複合主鍵，記錄追蹤關鍵字；`TRACK_ITEM_COLORS` 則以 `(track_id, color)` 作為複合主鍵，記錄追蹤顏色。四個關聯中的 `track_id` 均參考 `Member_track` 的主鍵，`TRACK_ITEM_TYPES` 中的 `type_id` 與 `TRACK_ITEM_BUILDINGS` 中的 `building_id` 則分別參考 `Type` 與 `Building` 的主鍵。當追蹤條件未設定特定物品類別、建築物、關鍵字或顏色時，對應的子關聯不會有該筆 `track_id` 的資料，代表該項條件不受限制。
 
 `Notification` 用來記錄系統產生的物品通知，包括通知 ID、追蹤 ID、物品 ID 及通知日期，並以 `notification_id` 作為主鍵。其中 `track_id` 參考 `Member_track` 的主鍵，而 `item_id` 參考 `Item` 的主鍵。透過這兩個外鍵，系統可以記錄每筆通知所對應的追蹤及符合條件的物品。此外，`(track_id, item_id)` 上設有 UNIQUE 限制，確保同一追蹤條件不會重複通知相同物品。
 
@@ -350,7 +350,7 @@
 
 == Data Dictionary
 
-本系統的資料表共有 @fig:all-schema 所示的十七個，各個資料表的欄位相關資訊依序呈現在表 1 到表 17。所有時間欄位皆使用 `TIMESTAMPTZ`（帶時區的時間戳記）：資料庫伺服器以 UTC 儲存時間，前端再依使用者所在時區（臺灣為 UTC+8）顯示，避免伺服器與使用者時區不同時出現時間偏差。
+本系統的資料表共有 @fig:all-schema 所示的十八個，各個資料表的欄位相關資訊依序呈現在表 1 到表 18。所有時間欄位皆使用 `TIMESTAMPTZ`（帶時區的時間戳記）：資料庫伺服器以 UTC 儲存時間，前端再依使用者所在時區（臺灣為 UTC+8）顯示，避免伺服器與使用者時區不同時出現時間偏差。
 
 長度固定的代碼（建築物 ID、物品類型 ID、學號、身分證末四碼）使用長度剛好的 `CHAR(n)`，會隨系統運作持續增加的流水號 ID 則使用 `VARCHAR(n)`。電話號碼一律只存數字，例如 `0912345678`，以便以電話比對領回紀錄與會員帳號。
 
@@ -557,14 +557,27 @@
     (
       [`track_id`], [追蹤 ID], [`VARCHAR(10)`], [PK], [NOT NULL], [],
       [`user_id`], [使用者 ID], [`VARCHAR(10)`], [FK: `USERS(user_id)`], [NOT NULL], [],
-      [`type_id`], [物品類型 ID], [`CHAR(6)`], [FK: `TYPE(type_id)`], [], [],
       [`created_at`], [建立時間], [`TIMESTAMPTZ`], [], [NOT NULL, DEFAULT(CURRENT_TIMESTAMP)], [],
       [`expires_at`], [追蹤到期時間], [`TIMESTAMPTZ`], [], [NOT NULL], [],
       [`status`], [追蹤狀態], [`VARCHAR(20)`], [], [NOT NULL, CHECK], [`active`, `paused`, `expired`, `found`],
     ),
     references: (
       [`user_id`: `USERS(user_id)`], [CASCADE], [CASCADE],
-      [`type_id`: `TYPE(type_id)`], [SET NULL], [CASCADE],
+    ),
+  )
+)
+
+#figure(
+  kind: table,
+  caption: [資料表 TRACK_ITEM_TYPES 的欄位資訊],
+  dictionary-table(
+    (
+      [`track_id`], [追蹤 ID], [`VARCHAR(10)`], [PK, FK: `MEMBER_TRACK(track_id)`], [NOT NULL], [],
+      [`type_id`], [追蹤物品類型 ID], [`CHAR(6)`], [PK, FK: `TYPE(type_id)`], [NOT NULL], [],
+    ),
+    references: (
+      [`track_id`: `MEMBER_TRACK(track_id)`], [CASCADE], [CASCADE],
+      [`type_id`: `TYPE(type_id)`], [CASCADE], [CASCADE],
     ),
   )
 )
@@ -637,7 +650,7 @@
 
 若關聯中的每個屬性都是簡單（simple）且單值（single-valued），也就是不含合成屬性（composite attribute）、多值屬性（multi-valued attribute）或重複群組（repeating group），則滿足 1NF。本系統從以下三方面處理。
 
-首先是多值屬性。一件物品可能同時具有多種顏色，一筆追蹤條件也可以設定多個關鍵字、多個顏色與多棟建築物。若將這些值直接存放在 `ITEM` 或 `MEMBER_TRACK` 中，單一欄位就必須容納多個值。因此我們將物品顏色獨立為 `ITEM_COLORS`，並將追蹤條件中的關鍵字、顏色與建築物分別獨立為 `TRACK_ITEM_KEYWORDS`、`TRACK_ITEM_COLORS` 及 `TRACK_ITEM_BUILDINGS`。每一列只記錄一個值，並以「所屬物品或追蹤的 ID」加上「該值」作為複合主鍵。
+首先是多值屬性。一件物品可能同時具有多種顏色，一筆追蹤條件也可以設定多個物品類別、關鍵字、顏色與建築物。若將這些值直接存放在 `ITEM` 或 `MEMBER_TRACK` 中，單一欄位就必須容納多個值。因此我們將物品顏色獨立為 `ITEM_COLORS`，並將追蹤條件中的物品類別、關鍵字、顏色與建築物分別獨立為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_KEYWORDS`、`TRACK_ITEM_COLORS` 及 `TRACK_ITEM_BUILDINGS`。每一列只記錄一個值，並以「所屬物品或追蹤的 ID」加上「該值」作為複合主鍵。
 
 其次是重複群組。一件物品在生命週期中會經歷多次狀態變更，也可能在多個販售場次上架，每次上架又可能產生多筆交易。我們並未在 `ITEM` 中設置 `status_1`、`status_2` 之類的重複欄位，而是將狀態歷程記錄在 `ITEM_STATUS`、上架資訊記錄在 `SELLING_ITEM`、交易記錄在 `SALES`，使每一次事件各自成為一列。
 
@@ -673,9 +686,9 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 若關聯滿足 BCNF，且不存在非平凡的多值相依（multi-valued dependency）$X ->> Y$，其中 $X$ 不是超級鍵，則滿足 4NF。多值相依通常出現在一個關聯同時存放兩組以上彼此獨立的多值資料時。
 
-本系統中最可能出現多值相依的是追蹤條件。一筆追蹤的建築物、關鍵字與顏色彼此獨立，若將它們合併存放在單一關聯 `TRACK_CONDITION(track_id, building_id, keyword, color)` 中，就會形成 $"track_id" ->> "building_id" | "keyword" | "color"$。此時若一筆追蹤設定兩棟建築物、兩個關鍵字與兩種顏色，必須存放三者所有組合共 $2 times 2 times 2 = 8$ 列才能正確表達；每新增一個關鍵字，都要再新增與其他條件組合數量相同的列，漏掉任何一列都會使資料表達出錯誤的條件。
+本系統中最可能出現多值相依的是追蹤條件。一筆追蹤的物品類別、建築物、關鍵字與顏色彼此獨立，若將它們合併存放在單一關聯 `TRACK_CONDITION(track_id, type_id, building_id, keyword, color)` 中，就會形成 $"track_id" ->> "type_id" | "building_id" | "keyword" | "color"$。此時若一筆追蹤的四項條件各設定兩個值，必須存放所有組合共 $2 times 2 times 2 times 2 = 16$ 列才能正確表達；每新增一個關鍵字，都要再新增與其他條件組合數量相同的列，漏掉任何一列都會使資料表達出錯誤的條件。
 
-因此我們將三者分別拆成 `TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 與 `TRACK_ITEM_COLORS`，同樣的條件只需 $2 + 2 + 2 = 6$ 列。`ITEM_COLORS` 的情況相同，而其他關聯中不存在兩組以上彼此獨立的多值資料，因此本系統的綱要滿足 4NF。
+因此我們將四者分別拆成 `TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 與 `TRACK_ITEM_COLORS`，同樣的條件只需 $2 + 2 + 2 + 2 = 8$ 列。`ITEM_COLORS` 的情況相同，而其他關聯中不存在兩組以上彼此獨立的多值資料，因此本系統的綱要滿足 4NF。
 
 === 刻意保留的冗餘
 
@@ -703,7 +716,7 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 我們接著以 Python 程式清理資料：合併誤拆成兩筆的物品、刪除無法判讀的資料（共 381 筆，含依專案範圍排除的水源校區與公衛學院），並整理品名；再以名稱、別名與地點描述關鍵字將物品對應到 `BUILDING` 與 `AUTHORITIES`，無法判斷拾獲建築物者依同一保管單位的分布補上，不在清單中的地點則歸為 `BD000`「其他」。
 
-公開公告不含領回與處分結果，因此以下資料依常理生成：近半年補充 540 件物品，讓每個保管單位與建築物都有資料；物品狀態依種類設定領回機率（例如證件、手機高，隨身碟、雨傘低），半年以前未領回者依生命週期逾期並完成處分（`disposed`），近半年約 22% 已領回；領回者約 85% 為學生；另有 170 位會員建立的 250 筆追蹤及對應的通知。
+公開公告不含領回與處分結果，因此以下資料依常理生成：近半年補充 540 件物品，讓每個保管單位與建築物都有資料；物品狀態依種類設定領回機率（例如證件、手機高，隨身碟、雨傘低），半年以前未領回者依生命週期逾期並完成處分（`disposed`），近半年約 22% 已領回；領回者約 85% 為學生；另有 174 位會員建立的 262 筆追蹤（其中 12 筆複選了多個物品類別）及對應的通知。
 
 各資料表的筆數如 @tab:row-counts 所示。
 
@@ -713,14 +726,14 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
   rtable((
     header: ("資料表", "筆數", "資料表", "筆數"),
     rows: (
-      ("users", "360", "item_reclaimed", "8,062"),
-      ("building", "156", "member_track", "250"),
-      ("authorities", "59", "track_item_buildings", "144"),
-      ("type", "23", "track_item_keywords", "186"),
-      ("sell_rule", "11", "track_item_colors", "68"),
-      ("item", "17,139", "notification", "905"),
-      ("item_colors", "6,050", "selling_session", "1"),
-      ("item_status", "44,627", "selling_item / sales", "9 / 1"),
+      ("users", "360", "item_reclaimed", "8,066"),
+      ("building", "156", "member_track", "262"),
+      ("authorities", "59", "track_item_types", "219"),
+      ("type", "23", "track_item_buildings", "149"),
+      ("sell_rule", "11", "track_item_keywords", "186"),
+      ("item", "17,139", "track_item_colors", "71"),
+      ("item_colors", "6,050", "notification", "980"),
+      ("item_status", "44,631", "selling_session / selling_item / sales", "1 / 9 / 1"),
     ),
   )),
 ) <tab:row-counts>
@@ -735,13 +748,13 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 有新的保管單位加入平台時，由 Admin 在管理介面輸入單位名稱、聯絡電話、電子郵件並選擇所屬建築物，後端產生帳號 ID 與初始密碼的雜湊值後執行以下指令：
 
+=== 分析：各種類物品的旺季
 
+我們以 2009 至 2025 年共 17 個完整年度的真實失物資料，計算每個種類在各月份的「旺季指數」，也就是該月件數除以該種類的月平均件數；指數大於 1 代表該月比平均多。指令先依種類與月份分組，再以 window function 計算各種類的總數與月份排名，並列出指數至少 1.3 的月份作為旺季。由於 `found_time` 為 `TIMESTAMPTZ`，月份以臺北時間計算，避免每月 1 日的物品在 UTC 下被算到前一個月。
 
 === 分析：失物追蹤成效
 
 此分析比較追蹤條件設定的數量（物品類別、建築物、關鍵字、顏色中設定了幾種）與通知、找回的關係。「找回」定義為會員收到通知的物品後來由本人領回，以領回紀錄的電話比對會員帳號，與系統將追蹤更新為 `found` 的規則相同。指令以相關子查詢計算每筆追蹤的條件數與通知數，再以 `ROLLUP` 同時算出各組與全體的結果。
-
-
 
 
 == 效能分析與索引設計

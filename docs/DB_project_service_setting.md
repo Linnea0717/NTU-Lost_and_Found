@@ -15,8 +15,8 @@ title: DB project - service setting
 ### NoSQL 設計
 **位置**
 - Atlas 叢集 `lostfound` → 資料庫 `lost_and_found` → collection `user_event`
-- 叢集裡另有 `ntu_lost_found` → `user_events`（5 筆舊的範例資料）
-- 共 17,975 筆：`search` 16,549 筆、`view_listing` 1,426 筆
+- 叢集裡另有 `ntu_lost_found` → `user_events`（5 筆舊的範例資料），後端請連 `lost_and_found.user_event`，舊的可刪
+- 共 17,680 筆：`search` 16,863 筆、`view_listing` 817 筆
 
 **共通欄位**
 
@@ -38,7 +38,7 @@ title: DB project - service setting
     - `keyword`：使用者原始輸入；`keyword_norm`：正規化後的關鍵字，分析用這個欄位分組
       - 規則：NFKC（全形轉半形）→ 去頭尾空白 → 英文轉小寫 → 合併連續空白
       - 沒輸入關鍵字時兩者都是 `null`
-    - `filters`：未使用的條件為 `null` 或空陣列
+    - `filters`：未使用的條件為 `null` 或空陣列；`type_ids`、`building_ids`、`colors` 都可複選（例如錢包＋證件 `["TYPE16", "TYPE03"]`）
     - `result_count`：搜尋結果筆數
 ```json
 {
@@ -51,7 +51,7 @@ title: DB project - service setting
     "keyword": "雨傘 ",
     "keyword_norm": "雨傘",
     "filters": {
-      "type_id": null,
+      "type_ids": [],
       "building_ids": [],
       "colors": [],
       "found_date_from": null,

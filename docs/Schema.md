@@ -75,22 +75,21 @@ title: Schema
 - Member_track
     - **track_id**（同一個人有不只一個追蹤紀錄）
     - user_id
-    - type_id（可以有給他勾選，有一個選項是都不是，應該就是存 NULL）
-    - building_id (lost location)
-    - keyword (小花、吉伊卡哇)
-    - color
     - created_at
     - expires_at
     - status（追蹤中、已尋回、已過期、已取消）
+- Track_item_types（種類可複選，例如錢包＋證件；沒勾 = 不限種類）
+    - **track_id**
+    - **type_id**
 - Track_item_buildings
     - **track_id**
-    - building
+    - **building_id**
 - Track_item_keywords
     - **track_id**
-    - keyword
+    - **keyword**
 - Track_item_colors
     - **track_id**
-    - color
+    - **color**
 - Notification
     - **notification_id**
     - track_id
@@ -161,7 +160,7 @@ title: Schema
 - 物品逾期處理：依照物品類別設定的認領期限，以及系統定義的期限起算規則。
 - 追蹤通知：以 `record_time` 判斷物品是否為新登記的符合條件物品，而不是只看 `found_time`。
 
-認領期限的精確起算基準仍應由團隊明確寫入實作規格；目前已確定的重點是 `days_until_processing` 表示類別的認領期限。
+認領期限從 `record_time` 的隔天開始計算 `max_claim_days` 天，到期時間為期滿隔日的 00:00（例如 11/24 登記、30 天 → 12/25 00:00 逾期）；系統每天 00:00 統一把當天逾期的物品轉為逾期狀態。
 
 ### 2.3 物品類別與逾期規則
 
@@ -169,10 +168,10 @@ title: Schema
 
 - `type_id`
 - `name`
-- `days_until_processing`：認領期限。
+- `max_claim_days`：認領期限。
 - `overdue_action`：逾期後的處理方式，例如販售或丟棄。
 
-若類別允許販售，則另有 `Sell_rule`，其中 `discard_after_days` 表示販售相關的最長保存天數。
+若類別允許販售，則另有 `Sell_rule`，其中 `max_preserve_days` 表示販售相關的最長保存天數。
 
 目前的規則是：
 
@@ -433,17 +432,15 @@ claiming（認領期限內）
 |---|---|
 | `track_id` | 追蹤條件識別碼。 |
 | `user_id` | 建立追蹤條件的使用者。 |
-| `type_id` | 指定物品類別；`NULL` 表示所有類別。 |
-| `building_id` | 指定拾獲建築物；`NULL` 表示不限制建築物。 |
-| `keyword` | 關鍵字條件。 |
-| `color` | 顏色條件。 |
 | `created_at` | 建立時間。 |
 | `expires_at` | 追蹤條件到期時間。 |
 | `status` | 追蹤條件目前狀態。 |
 
+追蹤條件中的物品類別、建築物、關鍵字、顏色都可以複選，分別存在 `Track_item_types`、`Track_item_buildings`、`Track_item_keywords`、`Track_item_colors`；某項沒有任何一列代表不限制該條件。
+
 使用者可以手動變更追蹤狀態。追蹤期限為 N 天，從建立日的隔天開始計算，而不是把建立當天算作第一天。
 
-例如，某追蹤條件於 10 月 25 日建立，第一個追蹤日為 10 月 26 日。實際到期時間如何儲存，仍應在程式規格中統一採用日期或時間戳記定義。
+例如，某追蹤條件於 10 月 25 日建立、追蹤 30 天，第一個追蹤日為 10 月 26 日，`expires_at` 存 11 月 25 日 00:00（臺北時間）。
 
 ### 7.2 追蹤條件生命週期
 狀態有 `active`, `paused`, `found`, `expired`
@@ -473,8 +470,8 @@ claiming（認領期限內）
 每個有效追蹤條件獨立檢查：
 
 1. 找出 `record_time` 符合本次通知時間範圍的新登記物品。
-2. 檢查物品類別是否符合 `type_id`。
-3. 檢查拾獲建築物是否符合 `building_id`。
+2. 檢查物品類別是否為 `Track_item_types` 中的任一種（沒有設定則不限）。
+3. 檢查拾獲建築物是否為 `Track_item_buildings` 中的任一棟（沒有設定則不限）。
 4. 檢查關鍵字及顏色條件。
 5. 排除已經通知過該追蹤條件的物品。
 6. 若有符合的新物品，將該追蹤條件符合的所有新物品整合在一封 Email 中寄出。
@@ -532,7 +529,7 @@ claiming（認領期限內）
 - 同一件物品同一時間最多只能有一筆有效待付款交易。
 - 同一件物品最多只能有一筆已完成的販售交易。
 - `Notification(track_id, item_id)` 應具有唯一性。
-- `Member_track.type_id` 和 `Member_track.building_id` 可以為 `NULL`，分別表示不限制類別或建築物。
+- 追蹤條件的類別、建築物、關鍵字、顏色存在各自的子表，子表中沒有該 `track_id` 的列表示不限制該條件。
 
 部分規則無法只靠一般外鍵完成，例如「一件物品不能同時有兩筆有效待付款交易」。這類條件需要適當的資料庫約束、交易鎖定或應用程式邏輯，避免多個使用者同時預約造成競爭問題。
 
@@ -556,15 +553,14 @@ claiming（認領期限內）
 
 以下不是已經定案的規則，而是依照目前規格中仍存在的空白整理出的待確認清單。
 
-1. **認領期限從哪個時間起算？**  
-   從 `found_time`、`record_time`，或其他時間開始計算？到期時精確到日期還是時間？
+1. ~~**認領期限從哪個時間起算？**~~ 已決定：從 `record_time` 隔天起算，到期在 00:00（見 2.2）。
 
 2. **認領流程需要哪些核對步驟？**  
    誰確認認領成功？是否需要管理人員核對證明？如何避免未登入者冒領？
 
 
 3. **販售保存期限從哪一天起算？**  
-   `discard_after_days` 是從認領期限結束日、開始販售日，還是其他時間起算？
+   `max_preserve_days` 是從認領期限結束日、開始販售日，還是其他時間起算？
 
 4. **追蹤條件的關鍵字如何比對？**  
    是物品名稱、描述，還是兩者皆可？大小寫、部分字串及多關鍵字如何處理？

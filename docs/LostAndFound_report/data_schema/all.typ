@@ -67,9 +67,13 @@
       pk: "sale_id"),
 
     relation("Member_track",
-      ("track_id", "user_id", "type_id",
+      ("track_id", "user_id",
        "created_at", "expires_at", "status"),
       pk: "track_id"),
+
+    relation("Track_Item_Types",
+      ("track_id", "type_id"),
+      pk: ("track_id", "type_id")),
 
     relation("Track_Item_Buildings",
       ("track_id", "building_id"),
@@ -118,9 +122,10 @@
 
     // Member tracking
     fk("member_track.user_id", "users.user_id"),
-    fk("member_track.type_id", "type.type_id"),
 
     // Member tracking multi-valued attributes
+    fk("track_item_types.track_id", "member_track.track_id"),
+    fk("track_item_types.type_id", "type.type_id"),
     fk("track_item_colors.track_id", "member_track.track_id"),
     fk("track_item_keywords.track_id", "member_track.track_id"),
     fk("track_item_buildings.track_id", "member_track.track_id"),
