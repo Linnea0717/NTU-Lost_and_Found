@@ -3,7 +3,7 @@
 ## 檔案關係
 
 ```
-data/user_events.jsonl          ← 資料本體（17,975 筆，一行一筆 JSON）
+data/user_events.jsonl          ← 資料本體（17,579 筆，一行一筆 JSON）
         │
         │  python nosql/import_user_events.py   （清空 → 匯入 → 建 index）
         ▼
@@ -25,7 +25,7 @@ MongoDB Atlas：lost_and_found.user_event
 ## 位置
 
 - Atlas 叢集 `lostfound` → 資料庫 `lost_and_found` → collection `user_event`
-- 共 17,975 筆：`search` 16,549 筆、`view_listing` 1,426 筆
+- 共 17,579 筆：`search` 16,554 筆、`view_listing` 1,025 筆
 - ⚠️ 叢集裡另有舊的 `ntu_lost_found.user_events`（5 筆範例），後端請連 `lost_and_found.user_event`，舊的可刪
 
 ## 共通欄位

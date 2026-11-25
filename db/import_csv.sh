@@ -6,11 +6,11 @@ cd "$(dirname "$0")"
 source .env
 CSV_DIR="../data/db_csv"
 TABLES=(users building authorities type sell_rule item item_colors item_status item_reclaimed
-        member_track track_item_buildings track_item_keywords track_item_colors notification)
+        member_track track_item_types track_item_buildings track_item_keywords track_item_colors notification)
 
 {
   echo "BEGIN;"
-  echo "TRUNCATE notification, track_item_colors, track_item_keywords, track_item_buildings, member_track,"
+  echo "TRUNCATE notification, track_item_colors, track_item_keywords, track_item_buildings, track_item_types, member_track,"
   echo "         sales, selling_item, selling_session, item_reclaimed, item_status, item_colors, item,"
   echo "         sell_rule, type, authorities, building, users;"
   echo "SET LOCAL timezone = 'Asia/Taipei';"

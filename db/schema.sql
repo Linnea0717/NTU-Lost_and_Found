@@ -123,11 +123,15 @@ CREATE TABLE member_track (
   track_id    VARCHAR(10) PRIMARY KEY,
   user_id     VARCHAR(10) NOT NULL
               REFERENCES users(user_id) ON DELETE CASCADE ON UPDATE CASCADE,
-  type_id     CHAR(6)
-              REFERENCES type(type_id) ON DELETE SET NULL ON UPDATE CASCADE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   expires_at  TIMESTAMPTZ NOT NULL,
   status      VARCHAR(20) NOT NULL CHECK (status IN ('active', 'paused', 'expired', 'found'))
+);
+
+CREATE TABLE track_item_types (
+  track_id  VARCHAR(10) REFERENCES member_track(track_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  type_id   CHAR(6) REFERENCES type(type_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  PRIMARY KEY (track_id, type_id)
 );
 
 CREATE TABLE track_item_buildings (
@@ -175,6 +179,7 @@ ALTER TABLE selling_session      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE selling_item         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales                ENABLE ROW LEVEL SECURITY;
 ALTER TABLE member_track         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE track_item_types     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE track_item_buildings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE track_item_keywords  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE track_item_colors    ENABLE ROW LEVEL SECURITY;
