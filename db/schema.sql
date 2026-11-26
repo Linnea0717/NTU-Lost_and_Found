@@ -79,6 +79,8 @@ CREATE TABLE item_status (
 CREATE TABLE item_reclaimed (
   item_id                VARCHAR(11) PRIMARY KEY
                          REFERENCES item(item_id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  claimant_user_id       VARCHAR(10)
+                         REFERENCES users(user_id) ON DELETE SET NULL ON UPDATE CASCADE,
   claimant_student_id    CHAR(9),
   claimant_name          VARCHAR(50) NOT NULL,
   claimant_phone_number  VARCHAR(20) NOT NULL CHECK (claimant_phone_number ~ '^[0-9]+$'),
