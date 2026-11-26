@@ -78,7 +78,6 @@ function mTracks(){
 }
 bind['m/tracks'] = () => {
   $('#new-track').onclick = () => {
-    const colorList = Object.keys(COLORS);
     modal('建立失物追蹤', `
       <div class="form-grid">
         <label class="field">物品類別<select name="type_id">${typeOptions('','不限類別')}</select></label>
@@ -86,7 +85,7 @@ bind['m/tracks'] = () => {
       </div>
       <label class="field" style="margin-top:12px">關鍵字（以逗號分隔）<input name="kw" placeholder="例如：摺疊, 小熊吊飾"></label>
       <div class="field" style="margin-top:12px">拾獲建築物（可複選，不選代表不限）<div class="checks">${DB.buildings.map(b=>`<label><input type="checkbox" name="b" value="${b.building_id}">${esc(b.name)}</label>`).join('')}</div></div>
-      <div class="field" style="margin-top:12px">顏色（可複選，不選代表不限）<div class="checks">${colorList.map(c=>`<label><input type="checkbox" name="c" value="${c}"><span class="swatch" style="background:${COLORS[c]}"></span>${c}</label>`).join('')}</div></div>`,
+      <div class="field" style="margin-top:12px">顏色（可複選，不選代表不限）${colorChecks('c')}</div>`,
     fd=>{
       const created = tick();
       const exp = new Date(created); exp.setHours(0,0,0,0); exp.setDate(exp.getDate()+1+Number(fd.days));

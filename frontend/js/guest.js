@@ -163,7 +163,7 @@ function filterItems(list, q){
   }).sort((a,b)=>D(b.found_time)-D(a.found_time));
 }
 /* 線框圖：一排「目前篩選條件」＋「查詢框」，進階條件收在可展開區塊 */
-const itemColors = () => [...new Set(DB.items.flatMap(i=>i.colors))];
+const itemColors = () => Object.keys(COLORS);
 function filterBar(q, statuses, base){
   const colors = itemColors();
   const adv = ['type','building','floor','color','status','from','to'].some(k=>q[k]);

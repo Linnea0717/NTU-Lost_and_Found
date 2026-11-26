@@ -8,7 +8,20 @@ const STATUS = {
 };
 const SALE_STATUS = {pending_payment:'待付款', completed:'已完成', expired:'已逾期', cancelled:'已取消'};
 const TRACK_STATUS = {active:'有效', paused:'暫停', expired:'已到期'};
-const COLORS = {'白色':'#fff','黑色':'#222','灰色':'#999','藍色':'#4A78C2','綠色':'#6BA368','紅色':'#D25B4F','粉色':'#F2A7B8','黃色':'#F2CF5B','咖啡色':'#8A5A3B','銀色':'#C9CCD1','透明':'#E9F3F7','紫色':'#9175C6','橘色':'#EE9A4D'};
+/* 顏色選項：與 data/db_csv/19_color.csv（color 資料表）一致、依 color_id 排序；串接 API 後改由 GET /api/colors 取得名稱。
+   值為色票（swatch）的 CSS background，圖案類（條紋、格紋…）用漸層表示 */
+const COLORS = {
+  '黑色':'#222', '白色':'#fff', '藍色':'#4A78C2', '銀色':'#C9CCD1', '紅色':'#D25B4F',
+  '綠色':'#6BA368', '灰色':'#999', '粉紅色':'#F2A7B8', '咖啡色':'#8A5A3B', '紫色':'#9175C6',
+  '黃色':'#F2CF5B', '透明':'#E9F3F7', '金色':'linear-gradient(135deg,#F6DE94,#C9A23F)', '橘色':'#EE9A4D', '藍黑色':'#1F2A44',
+  '米色':'#EFE3C8', '條紋':'repeating-linear-gradient(45deg,#4A4A4A 0 2px,#F2F2F2 2px 4px)', '藍綠色':'#2E9C9A',
+  '格紋':'repeating-linear-gradient(0deg,rgba(190,60,50,.75) 0 2px,transparent 2px 5px),repeating-linear-gradient(90deg,rgba(190,60,50,.75) 0 2px,#F4EBD9 2px 5px)',
+  '卡其色':'#C3B091', '青色':'#3FB8C9',
+  '彩色':'conic-gradient(#E85D5D,#F2CF5B,#6BA368,#4A78C2,#9175C6,#E85D5D)',
+  '花色':'radial-gradient(circle at 30% 30%,#F2A7B8 0 28%,transparent 30%),radial-gradient(circle at 72% 70%,#F2CF5B 0 26%,#FFF8EE 28%)',
+  '迷彩':'radial-gradient(circle at 25% 30%,#4B5A32 0 30%,transparent 32%),radial-gradient(circle at 75% 70%,#7A6A45 0 30%,#8C9A5B 32%)',
+  '膚色':'#F1C9A5',
+};
 const bld = id => DB.buildings.find(b=>b.building_id===id) || {name:'—'};
 const typ = id => DB.types.find(t=>t.type_id===id) || {name:'不限', img:'assets/types/TYPE23.png'};
 /* 類別圖示：柔和 3D 圖示（assets/types/），自訂類別無圖時退回 emoji */
@@ -26,7 +39,10 @@ const pad = n => String(n).padStart(2,'0');
 const fmt = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const fmtD = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`; };
 const tag = s => `<span class="tag${['reclaimed','sold','discarded','cancelled','expired'].includes(s)?' dim':''}">${STATUS[s]||SALE_STATUS[s]||TRACK_STATUS[s]||s}</span>`;
-const colorChips = cs => cs.map(c=>`<span class="chip"><span class="swatch" style="background:${COLORS[c]||'#ccc'}"></span>${esc(c)}</span>`).join(' ');
+const swatch = c => `<span class="swatch" style="background:${COLORS[c]||'#ccc'}"></span>`;
+const colorChips = cs => cs.map(c=>`<span class="chip">${swatch(c)}${esc(c)}</span>`).join(' ');
+/* 顏色複選框（登記拾獲物、建立追蹤共用） */
+const colorChecks = (name, sel=[]) => `<div class="checks">${Object.keys(COLORS).map(c=>`<label><input type="checkbox" name="${name}" value="${c}"${sel.includes(c)?' checked':''}>${swatch(c)}${c}</label>`).join('')}</div>`;
 const nextId = (arr, key, prefix, w=3) => prefix + String(Math.max(0,...arr.map(x=>+String(x[key]).replace(/\D/g,'')))+1).padStart(w,'0');
 const sessPhase = s => NOW < D(s.start_time) ? 'upcoming' : NOW > D(s.end_time) ? 'ended' : 'live';
 const PHASE = {upcoming:'尚未開始', live:'進行中', ended:'已結束'};

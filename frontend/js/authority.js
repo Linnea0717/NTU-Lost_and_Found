@@ -53,14 +53,14 @@ function newItemModal(){
     <div class="form-grid">
       <label class="field">物品名稱 *<input name="name" required maxlength="100"></label>
       <label class="field">類別 *<select name="type_id" required>${typeOptions('')}</select></label>
-      <label class="field">顏色（逗號分隔）<input name="colors" placeholder="藍色, 白色"></label>
       <label class="field">實際拾獲時間 *<input type="datetime-local" name="found_time" value="${local(NOW)}" required></label>
       <label class="field">拾獲建築物 *<select name="found_building_id" required>${bldOptions(authBld(meId()).building_id)}</select></label>
       <label class="field">樓層<input name="found_floor" placeholder="1F、B1"></label>
     </div>
+    <div class="field" style="margin-top:12px">顏色（可複選）${colorChecks('colors')}</div>
     <label class="field" style="margin-top:12px">詳細地點描述<input name="loc"></label>
     <label class="field" style="margin-top:12px">外觀描述<textarea name="desc" rows="3"></textarea></label>`, fd=>{
-    const it = {item_id:nextId(DB.items,'item_id','I'), name:fd.name, type_id:fd.type_id, colors:fd.colors.split(/[,，]/).map(s=>s.trim()).filter(Boolean),
+    const it = {item_id:nextId(DB.items,'item_id','I'), name:fd.name, type_id:fd.type_id, colors:fd._all.getAll('colors'),
       description:fd.desc, found_time:fd.found_time, record_time:tick().toISOString(), found_building_id:fd.found_building_id, found_floor:fd.found_floor,
       location_description:fd.loc, authority_id:meId(), current_status:'claiming'};
     DB.items.push(it); DB.itemStatus.push({item_id:it.item_id, last_update_time:it.record_time, status:'claiming'});
