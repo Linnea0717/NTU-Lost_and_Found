@@ -192,6 +192,7 @@ function aSession(id){
 bind['a/session'] = (q, _, id) => {
   document.querySelectorAll('[data-f]').forEach(inp=>inp.onchange=()=>{
     const x = DB.sellingItems.find(s=>s.session_id===id && s.item_id===inp.dataset.i);
+    if(inp.dataset.f==='photo_url' && !inp.value.trim()){ inp.value = x.photo_url; toast('販售商品必須有照片'); return; }
     x[inp.dataset.f] = inp.dataset.f==='price' ? Number(inp.value) : inp.value; toast('已儲存');
   });
   document.querySelectorAll('[data-unlist]').forEach(b=>b.onclick=()=>{
@@ -205,7 +206,7 @@ bind['a/session'] = (q, _, id) => {
     modal(`加入場次：${esc(it.name)}`, `<div class="form-grid">
       <label class="field">展示名稱 *<input name="selling_name" value="${esc(it.name)}" required></label>
       <label class="field">固定售價（NT$）*<input type="number" min="0" name="price" required></label></div>
-      <label class="field" style="margin-top:12px">商品照片 URL<input name="photo_url" placeholder="https://"></label>`, fd=>{
+      <label class="field" style="margin-top:12px">商品照片 URL *<input type="url" name="photo_url" placeholder="https://" required></label>`, fd=>{
       DB.sellingItems.push({item_id:it.item_id, session_id:id, selling_name:fd.selling_name, photo_url:fd.photo_url, price:Number(fd.price)});
       setStatus(it,'pending_sale'); toast('已加入場次，物品狀態為「待販售」');
     }, '加入');

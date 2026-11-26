@@ -22,10 +22,10 @@ function pageHome(){
       </div>
       <div class="home-filters">
         <label class="hf"><span>類別</span><select name="type">${typeOptions('','全部類別')}</select></label>
-        <label class="hf"><span>顏色</span><select name="color">${opt('','全部顏色')}${Object.keys(COLORS).map(c=>opt(c,c)).join('')}</select></label>
-        <label class="hf"><span>拾獲時間</span><select name="days">${opt('','不限時間')}${[[1,'今天'],[3,'近 3 天'],[7,'近 7 天'],[30,'近 30 天'],[90,'近 3 個月']].map(([d,l])=>opt(d,l)).join('')}</select></label>
         <label class="hf"><span>拾獲建築物</span><select name="building">${bldOptions('','全部建築物')}</select></label>
         <label class="hf"><span>樓層</span><select name="floor">${opt('','全部樓層')}${floorList().map(f=>opt(f,f)).join('')}</select></label>
+        <label class="hf"><span>顏色</span><select name="color">${opt('','全部顏色')}${itemColors().map(c=>opt(c,c)).join('')}</select></label>
+        <div class="hf hf-range"><span>拾獲日期</span><div class="hf-dates"><input type="date" name="from" aria-label="拾獲日期（起）"><i aria-hidden="true">–</i><input type="date" name="to" aria-label="拾獲日期（迄）"></div></div>
       </div>
     </form>
     <nav class="qcards" aria-label="快速查詢">
@@ -46,28 +46,46 @@ function pageHome(){
         <img class="qcard-art" src="assets/home/find-by-item.png" alt="" loading="lazy">
       </a>
     </nav>
-  </section>`;
+  </section>
+  <section class="news" aria-labelledby="news-title">
+    <div class="news-head">
+      <h2 id="news-title">最新公告</h2>
+    </div>
+    <ul class="news-list">
+      ${[...ANNOUNCEMENTS].sort((a,b)=>b.date.localeCompare(a.date)).map(n=>{
+        const inner = `<span class="news-tag news-tag--${{'拍賣':'sale','提醒':'tip','系統':'sys'}[n.tag]||'sys'}">${esc(n.tag)}</span>
+          <time class="news-date" datetime="${n.date}">${fmtD(n.date)}</time>
+          <span class="news-text"><b>${esc(n.title)}</b><span>${esc(n.body)}</span></span>`;
+        return `<li>${n.href ? `<a class="news-item" href="${n.href}">${inner}<span class="news-go" aria-hidden="true">→</span></a>` : `<div class="news-item">${inner}</div>`}</li>`;
+      }).join('')}
+    </ul>
+  </section>
+  <footer class="site-footer">
+    <div class="sf-brand">
+      <a class="sf-logo" href="#/"><img src="assets/logo.png" alt=""><b>NTU Lost &amp; Found</b></a>
+      <span>© ${NOW.getFullYear()} NTU Lost &amp; Found 臺大整合式失物招領平台</span>
+      <span>聯絡信箱：<a class="sf-mail" href="mailto:NTU_bridge_trial11@demogfe.com">NTU_bridge_trial11@demogfe.com</a></span>
+    </div>
+    <p class="sf-slogan">PICK UP · KEEP SAFE · REUNITE</p>
+    <nav class="sf-links" aria-label="頁尾連結">
+      <a href="#/map" aria-label="依地點查詢" title="依地點查詢"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg></a>
+      <a href="#/types" aria-label="依類別查詢" title="依類別查詢"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></a>
+      <a href="https://github.com/Linnea0717/NTU-Lost_and_Found" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.3-4-2-6-2.5m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></a>
+    </nav>
+  </footer>`;
 }
 bind.home = () => {
-  /* 首頁搜尋：關鍵字＋篩選條件 → 拾獲物清單（拾獲時間換算成起始日期） */
+  /* 首頁搜尋：關鍵字＋篩選條件（與拾獲物清單相同） → 拾獲物清單 */
   $('#home-search').onsubmit = e => { e.preventDefault();
     const p = new URLSearchParams();
-    for(const [k,v] of new FormData(e.target)){ const val = String(v).trim(); if(!val) continue;
-      if(k==='days'){ const d = new Date(NOW.getTime() - (Number(val)-1)*DAY); p.set('from', `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`); }
-      else p.set(k, val); }
+    for(const [k,v] of new FormData(e.target)){ const val = String(v).trim(); if(val) p.set(k, val); }
     go('#/items' + (p.toString() ? '?'+p : ''));
   };
+  /* 已選條件的欄位加上 is-set 樣式 */
+  const mark = () => document.querySelectorAll('.home-filters .hf').forEach(hf =>
+    hf.classList.toggle('is-set', [...hf.querySelectorAll('select,input')].some(el => el.value)));
+  $('#home-search').addEventListener('input', mark); $('#home-search').addEventListener('change', mark);
 };
-
-function itemCard(it){
-  const t = typ(it.type_id);
-  return `<a class="item-card" href="#/item/${it.item_id}">
-    <div class="top"><span class="name">${ico(t)} ${esc(it.name)}</span>${tag(it.current_status)}</div>
-    <div class="meta">📍 ${esc(bld(it.found_building_id).name)} ${esc(it.found_floor||'')}・${esc(it.location_description||'')}</div>
-    <div class="meta">🕒 拾獲 ${fmt(it.found_time)}</div>
-    <div class="row small">${colorChips(it.colors)}<span class="spacer"></span><span class="muted">保管：${esc(usr(it.authority_id).user_name)}</span></div>
-  </a>`;
-}
 
 /* 地圖圖例：對應 assets/ntu-map.webp 的配色 */
 const MAP_LEGEND = [['#F7C9CB','行政單位'],['#F9C08C','教學館／圖書館'],['#FBE39A','系所與研究單位'],['#CFEBDD','學生活動中心／餐廳'],['#D9CCE6','學生宿舍'],['#E1EDCB','草地／農場']];
@@ -145,8 +163,9 @@ function filterItems(list, q){
   }).sort((a,b)=>D(b.found_time)-D(a.found_time));
 }
 /* 線框圖：一排「目前篩選條件」＋「查詢框」，進階條件收在可展開區塊 */
+const itemColors = () => [...new Set(DB.items.flatMap(i=>i.colors))];
 function filterBar(q, statuses, base){
-  const colors = [...new Set(DB.items.flatMap(i=>i.colors))];
+  const colors = itemColors();
   const adv = ['type','building','floor','color','status','from','to'].some(k=>q[k]);
   return `<form id="filter" class="filter-wrap">
     <div class="filter-row">
@@ -189,9 +208,10 @@ function pageItems(q){
   <div class="page-head"><div><h2>拾獲物清單</h2><p>共 ${list.length} 件符合條件</p></div></div>
   ${filterBar(q, Object.keys(STATUS), '#/items')}
   ${list.length ? `<div class="table-wrap"><table class="item-table">
-    <thead><tr><th>物品</th><th>拾獲地點</th><th>拾獲時間</th><th>狀態</th></tr></thead>
+    <thead><tr><th>物品</th><th>顏色</th><th>拾獲地點</th><th>拾獲時間</th><th>狀態</th></tr></thead>
     <tbody>${list.map(i=>`<tr data-href="#/item/${i.item_id}">
-      <td><a href="#/item/${i.item_id}"><b>${ico(typ(i.type_id))} ${esc(i.name)}</b></a><div class="row small" style="margin-top:4px">${colorChips(i.colors)}</div></td>
+      <td><a href="#/item/${i.item_id}"><b>${ico(typ(i.type_id))} ${esc(i.name)}</b></a></td>
+      <td><div class="row small">${colorChips(i.colors)}</div></td>
       <td>${esc(bld(i.found_building_id).name)} ${esc(i.found_floor||'')}<div class="muted small">${esc(i.location_description||'')}</div></td>
       <td>${fmt(i.found_time)}</td>
       <td>${tag(i.current_status)}</td>
@@ -203,63 +223,71 @@ bind.items = () => {
   document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a')) go(tr.dataset.href); });
 };
 
+/* 販售商品照片：有上傳照片用照片，否則用物品類別插圖（確保每件販售品都有圖） */
+const salePhoto = (x, t) => x.photo_url ? `<img src="${esc(x.photo_url)}" alt="${esc(x.selling_name)}">` : ico(t);
+/* 拾獲紀錄頁：只顯示 ITEM 資料表的欄位（外鍵以名稱呈現） */
 function pageItem(id){
   const it = item(id);
   if(!it) return `<div class="empty">找不到物品 ${esc(id)}</div>`;
-  const t = typ(it.type_id), a = usr(it.authority_id), ab = authBld(it.authority_id);
-  const hist = DB.itemStatus.filter(s=>s.item_id===id).sort((x,y)=>D(x.last_update_time)-D(y.last_update_time));
-  const listing = DB.sellingItems.filter(s=>s.item_id===id).map(s=>({...s, s:sess(s.session_id)})).filter(x=>sessPhase(x.s)!=='ended');
+  const t = typ(it.type_id);
   return `
-  <div class="crumb"><a href="#/items">拾獲物清單</a> / ${esc(it.item_id)}</div>
-  <div class="page-head"><div><h2>${ico(t)} ${esc(it.name)}</h2><p>物品編號 ${esc(it.item_id)}</p></div>${tag(it.current_status)}</div>
-  <div class="grid g2">
-    <div class="card">
-      <h3 style="margin-bottom:12px">物品資訊</h3>
-      <dl class="kv">
-        <dt>類別</dt><dd>${esc(t.name)}</dd>
-        <dt>顏色</dt><dd>${colorChips(it.colors)}</dd>
-        <dt>外觀描述</dt><dd>${esc(it.description||'—')}</dd>
-        <dt>拾獲時間</dt><dd>${fmt(it.found_time)}</dd>
-        <dt>登記時間</dt><dd>${fmt(it.record_time)}</dd>
-        <dt>拾獲地點</dt><dd>${esc(bld(it.found_building_id).name)} ${esc(it.found_floor||'')}<br><span class="muted">${esc(it.location_description||'')}</span></dd>
-        <dt>招領期限</dt><dd>${fmtD(claimDeadline(it))}（${t.max_claim_days} 天）</dd>
-      </dl>
-    </div>
-    <div class="grid" style="align-content:start">
-      <div class="card">
-        <h3 style="margin-bottom:10px">保管單位</h3>
-        <dl class="kv"><dt>單位</dt><dd>${esc(a.user_name)}</dd><dt>位置</dt><dd>${esc(ab.name)}</dd><dt>電話</dt><dd>${esc(a.phone_number)}</dd></dl>
-        ${it.current_status==='claiming' ? `<div class="notice" style="margin-top:14px">📌 <b>如何認領：</b>請攜帶身分證件親自前往「${esc(a.user_name)}」，由管理人員現場核對身分與物品特徵後領回。</div>`:''}
-        ${listing.length ? `<div class="notice" style="margin-top:14px">🛒 此物品已安排於 ${listing.map(x=>`<a href="#/session/${x.session_id}">${esc(x.s.title)}</a>`).join('、')} 販售。</div>`:''}
-      </div>
-      <div class="card">
-        <h3 style="margin-bottom:12px">狀態紀錄</h3>
-        <ul class="timeline">${hist.map(h=>`<li><b>${STATUS[h.status]}</b><div class="muted small">${fmt(h.last_update_time)}</div></li>`).join('')}</ul>
-      </div>
-    </div>
+  <div class="page-head"><div><h2>${ico(t)} ${esc(it.name)}</h2><p>物品編號 ${esc(it.item_id)}</p></div></div>
+  <div class="card item-record">
+    <h3 style="margin-bottom:12px">拾獲紀錄</h3>
+    <dl class="kv">
+      <dt>物品名稱</dt><dd>${esc(it.name)}</dd>
+      <dt>物品類別</dt><dd>${esc(t.name)}</dd>
+      <dt>物品描述</dt><dd>${esc(it.description||'—')}</dd>
+      <dt>拾獲時間</dt><dd>${fmt(it.found_time)}</dd>
+      <dt>登記時間</dt><dd>${fmt(it.record_time)}</dd>
+      <dt>拾獲建築物</dt><dd>${esc(bld(it.found_building_id).name)}</dd>
+      <dt>拾獲樓層</dt><dd>${esc(it.found_floor||'—')}</dd>
+      <dt>拾獲位置描述</dt><dd>${esc(it.location_description||'—')}</dd>
+      <dt>保管單位</dt><dd>${esc(usr(it.authority_id).user_name)}</dd>
+      <dt>目前狀態</dt><dd>${tag(it.current_status)}</dd>
+    </dl>
   </div>`;
 }
 
 function pageSessions(){
-  const groups = ['live','upcoming','ended'];
+  /* 只顯示進行中與尚未開始的場次（已結束不列出）；進行中在前，同組依開始時間排序 */
+  const order = {live:0, upcoming:1};
+  const list = DB.sessions.filter(s=>sessPhase(s)!=='ended')
+    .sort((x,y)=>order[sessPhase(x)]-order[sessPhase(y)] || D(x.start_time)-D(y.start_time));
   return `
-  <div class="page-head"><div><h2>拍賣會列表</h2><p>逾期未領物品以固定價格定時開放，先搶先得。預約後須於 7 天內付款取貨。</p></div></div>
-  ${groups.map(g=>{
-    const ss = DB.sessions.filter(s=>sessPhase(s)===g);
-    if(!ss.length) return '';
-    return `<h3 style="margin:22px 0 12px">${PHASE[g]}</h3><div class="grid g3">${ss.map(sessionCard).join('')}</div>`;
-  }).join('')}`;
+  <div class="page-head"><div><h2>拍賣會列表</h2><p>超過認領期限仍無人領回的物品，由保管單位以固定價格重新上架，定時開賣、先搶先得。</p></div></div>
+  ${saleSteps()}
+  ${list.length ? `<div class="table-wrap"><table class="item-table">
+    <thead><tr><th>場次</th><th>保管單位</th><th>開放時間</th><th>商品數</th><th>狀態</th></tr></thead>
+    <tbody>${list.map(s=>{ const ph = sessPhase(s), n = DB.sellingItems.filter(x=>x.session_id===s.session_id).length;
+      return `<tr data-href="#/session/${s.session_id}" class="${ph==='live'?'sess-live':''}">
+      <td><a href="#/session/${s.session_id}"><b>${esc(s.title)}</b></a></td>
+      <td>${esc(usr(s.authority_id).user_name)}<div class="muted small">${esc(authBld(s.authority_id).name)}</div></td>
+      <td>${fmt(s.start_time)}<div class="muted small">至 ${fmt(s.end_time)}</div></td>
+      <td>${n} 件</td>
+      <td>${ph==='live' ? `<div class="live-cell"><span class="live-badge"><span class="sb-pulse" aria-hidden="true"></span>進行中</span><a class="live-cta" href="#/session/${s.session_id}"><span class="lc-time">剩 ${timeLeft(s.end_time)}</span><span class="lc-go">去逛逛 →</span></a></div>` : `<span class="tag tag-soon">${PHASE[ph]}</span>`}</td>
+    </tr>`; }).join('')}</tbody></table></div>`
+  : `<div class="empty">目前沒有進行中或即將開始的拍賣會。</div>`}`;
 }
-function sessionCard(s){
-  const n = DB.sellingItems.filter(x=>x.session_id===s.session_id).length;
-  const ph = sessPhase(s);
-  return `<a class="item-card" href="#/session/${s.session_id}">
-    <div class="top"><span class="name">${esc(s.title)}</span><span class="tag ${ph==='ended'?'dim':''}">${PHASE[ph]}</span></div>
-    <div class="meta">🏛 ${esc(usr(s.authority_id).user_name)}（${esc(authBld(s.authority_id).name)}）</div>
-    <div class="meta">🕒 ${fmt(s.start_time)} – ${fmt(s.end_time)}</div>
-    <div class="meta">📦 ${n} 件商品</div>
-  </a>`;
+/* 拍賣規則（依 LostAndFound_report：定時販售、先搶先得、7 天付款期限、取消與逾期處理） */
+function saleSteps(){
+  const steps = [
+    ['留意開賣時間', '每個場次有固定的開始與結束時間。開賣前只能瀏覽商品，時間一到才開放預約。'],
+    ['先搶先得預約', '登入一般會員帳號後，依標示的固定價格預約。預約成功後，物品即保留。'],
+    ['7 天內付款', '自預約成立起 7 天內，到舉辦場次的保管單位付款，由保管單位確認並登記。'],
+    ['取貨完成', '依保管單位安排取回物品，交易完成。可在「我的預約」隨時查看交易狀態。'],
+  ];
+  return `<ol class="sale-steps" aria-label="購買流程">${steps.map(([t,d],i)=>`<li><span class="ss-num">${i+1}</span><b>${t}</b><p>${d}</p></li>`).join('')}</ol>`;
 }
+/* 距離某時間點還有多久（顯示用） */
+function timeLeft(to){
+  const ms = D(to) - NOW; if(ms <= 0) return '';
+  const d = Math.floor(ms/DAY), h = Math.floor(ms%DAY/36e5), m = Math.floor(ms%36e5/6e4);
+  return d ? `${d} 天 ${h} 小時` : h ? `${h} 小時 ${m} 分` : `${m} 分鐘`;
+}
+bind.sessions = () => {
+  document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a')) go(tr.dataset.href); });
+};
 function pageSession(id){
   const s = sess(id);
   if(!s) return `<div class="empty">找不到場次</div>`;
@@ -270,24 +298,67 @@ function pageSession(id){
     return !active || active.session_id===id;
   });
   return `
-  <div class="crumb"><a href="#/sessions">拍賣會列表</a> / ${esc(s.session_id)}</div>
-  <div class="page-head"><div><h2>${esc(s.title)}</h2><p>${esc(usr(s.authority_id).user_name)}・${fmt(s.start_time)} – ${fmt(s.end_time)}</p></div><span class="tag">${PHASE[ph]}</span></div>
-  ${ph==='upcoming'?`<div class="notice" style="margin-bottom:16px">⏰ 本場次將於 <b>${fmt(s.start_time)}</b> 開放預約，開始前僅能瀏覽商品。</div>`:''}
-  ${ph==='ended'?`<div class="notice" style="margin-bottom:16px">本場次已結束。已成立的預約仍可在付款期限內完成交易。</div>`:''}
+  <div class="page-head"><div><h2>${esc(s.title)}</h2><p>${esc(usr(s.authority_id).user_name)}・${fmt(s.start_time)} – ${fmt(s.end_time)}</p></div>
+    <div class="sess-banner sess-banner--${ph}"><div class="sb-main">${ph==='live' ? `<span class="sb-pulse" aria-hidden="true"></span>開賣中・距離結束還有 <b>${timeLeft(s.end_time)}</b>`
+      : ph==='upcoming' ? `<b>${timeLeft(s.start_time)}</b> 後開賣，開賣前僅能瀏覽商品`
+      : '本場次已結束'}</div></div></div>
+  ${ph==='ended'?`<div class="notice" style="margin-bottom:16px">已成立的預約仍可在付款期限內完成交易。</div>`:''}
   ${state.role==='guest' && ph==='live'?`<div class="notice" style="margin-bottom:16px"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</div>`:''}
-  <div class="grid g4">${list.map(x=>{
-    const it = item(x.item_id);
-    const sale = DB.sales.find(sa=>sa.item_id===x.item_id && sa.session_id===id && ['pending_payment','completed'].includes(sa.status));
-    const canBuy = ph==='live' && it.current_status==='selling' && state.role==='member';
-    const label = sale ? (sale.status==='completed'?'已售出':'已被預約') : ph==='upcoming' ? '尚未開賣' : ph==='ended' ? '場次已結束' : it.current_status!=='selling' ? '不可預約' : state.role!=='member' ? '登入後預約' : '立即預約';
-    return `<div class="card" style="border-left:5px solid var(--accent);display:flex;flex-direction:column;gap:8px">
-      <div class="photo">${x.photo_url?`<img src="${esc(x.photo_url)}" alt="">`:ico(typ(it.type_id))}</div>
-      <b>${esc(x.selling_name)}</b>
-      <span class="muted small">${esc(it.description||'')}</span>
-      <div class="row"><span class="price">NT$ ${x.price}</span><span class="spacer"></span><a class="small" href="#/item/${it.item_id}">物品資訊</a></div>
-      <button class="btn ${canBuy?'primary':''}" ${canBuy?`data-reserve="${x.item_id}"`:'disabled'}>${label}</button>
+  <div class="deals">${list.map(x=>{
+    const {it, sale, canBuy, label} = listingState(x, s);
+    return `<div class="deal ${sale?'deal--taken':''}">
+      <div class="deal-photo">${salePhoto(x, typ(it.type_id))}
+        <span class="deal-only">${sale ? (sale.status==='completed'?'已售出':'已被預約') : '僅此一件'}</span>
+        <span class="deal-price"><small>NT$</small>${x.price}</span>
+      </div>
+      <div class="deal-body">
+        <b class="deal-name">${esc(x.selling_name)}</b>
+        <span class="deal-desc">${esc(it.description||'')}</span>
+        <button class="btn deal-btn ${canBuy?'primary':''}" ${canBuy?`data-reserve="${x.item_id}"`:'disabled'}>${label}</button>
+        <a class="btn deal-btn deal-info" href="#/session/${id}/${it.item_id}">查看商品資訊</a>
+      </div>
     </div>`;
   }).join('') || '<div class="empty">此場次尚無商品</div>'}</div>`;
+}
+/* 上架品（SELLING_ITEM）在某場次中的預約狀態 */
+function listingState(x, s){
+  const it = item(x.item_id), ph = sessPhase(s);
+  const sale = DB.sales.find(sa=>sa.item_id===x.item_id && sa.session_id===s.session_id && ['pending_payment','completed'].includes(sa.status));
+  const canBuy = !sale && ph==='live' && it.current_status==='selling' && state.role==='member';
+  const label = sale ? (sale.status==='completed'?'已售出':'已被預約') : ph==='upcoming' ? '尚未開賣' : ph==='ended' ? '場次已結束' : it.current_status!=='selling' ? '不可預約' : state.role!=='member' ? '登入後預約' : '立即預約';
+  return {it, sale, canBuy, label, ph};
+}
+/* 上架品頁：顯示 SELLING_ITEM 的刊登資訊（展示名稱、照片、售價），與拾獲物頁（ITEM）分開 */
+function pageListing(sid, iid){
+  const s = sess(sid), x = DB.sellingItems.find(l=>l.session_id===sid && l.item_id===iid);
+  if(!s || !x) return `<div class="empty">找不到此上架商品。<a href="#/sessions">回拍賣會列表</a></div>`;
+  const {it, sale, canBuy, label, ph} = listingState(x, s);
+  const t = typ(it.type_id), a = usr(s.authority_id), ab = authBld(s.authority_id);
+  const elsewhere = DB.sales.find(sa=>sa.item_id===iid && sa.session_id!==sid && ['pending_payment','completed'].includes(sa.status));
+  if(elsewhere) return `<div class="empty">此商品已在其他場次被預約。<a href="#/session/${sid}">回 ${esc(s.title)}</a></div>`;
+  return `
+  <div class="listing ${sale?'deal--taken':''}">
+    <div class="listing-photo deal-photo">${salePhoto(x, t)}
+      <span class="deal-only">${sale ? label : '僅此一件'}</span>
+    </div>
+    <div class="listing-info">
+      <h2>${esc(x.selling_name)}</h2>
+      <div class="listing-price"><small>NT$</small>${x.price}</div>
+      <button class="btn deal-btn listing-btn ${canBuy?'primary':''}" ${canBuy?`data-reserve="${x.item_id}"`:'disabled'}>${label}</button>
+      ${state.role==='guest' && ph==='live' && !sale ? `<p class="muted small" style="margin:8px 0 0"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</p>`:''}
+      <div class="card listing-card">
+        <h3 style="margin-bottom:12px">商品資訊</h3>
+        <dl class="kv">
+          <dt>販售場次</dt><dd><a class="sess-btn" href="#/session/${sid}">${esc(s.title)} →</a></dd>
+          <dt>付款取貨</dt><dd>${esc(a.user_name)}（${esc(ab.name)}）</dd>
+          <dt>類別</dt><dd>${esc(t.name)}</dd>
+          <dt>顏色</dt><dd>${colorChips(it.colors)}</dd>
+          <dt>外觀描述</dt><dd>${esc(it.description||'—')}</dd>
+        </dl>
+      </div>
+      <a class="listing-origin" href="#/item/${it.item_id}">查看此物品的拾獲紀錄 →</a>
+    </div>
+  </div>`;
 }
 bind.session = (q, id) => {
   document.querySelectorAll('[data-reserve]').forEach(b=>b.onclick=()=>{

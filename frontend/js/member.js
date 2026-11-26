@@ -43,29 +43,38 @@ function trackMatches(t, it){
   if(t.colors.length && !t.colors.some(c=>it.colors.includes(c))) return false;
   return true;
 }
+/* 失物追蹤說明（依 LostAndFound_report 1.1.3） */
+function trackSteps(){
+  return `<div class="infobox" role="note">
+    <svg class="infobox-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5h.01"/></svg>
+    <div class="infobox-body">
+      <p>追蹤期限從建立日的隔天起算，期滿隔日 00:00 到期（例如 11/24 建立、追蹤 30 天，於 12/25 00:00 到期），期間內可隨時暫停或恢復。</p>
+      <p>系統每天 18:00 比對新登記的拾獲物，同一筆追蹤的符合物品會整合成一封信通知你，不會重複通知同一件物品。領回物品後，符合的追蹤會自動改為「已找到」。</p>
+    </div>
+  </div>`;
+}
 function mTracks(){
   const tracks = DB.tracks.filter(t=>t.user_id===meId()).sort((a,b)=>D(b.created_at)-D(a.created_at));
   return `
-  <div class="page-head"><div><h2>失物追蹤</h2><p>設定條件後，系統每天 18:00 比對新登記的物品，符合時寄信通知你。</p></div>
-    <div class="row"><button class="btn" id="run-match">模擬 18:00 比對</button><button class="btn primary" id="new-track">＋ 建立追蹤</button></div></div>
-  ${tracks.length ? `<div class="grid g2">${tracks.map(t=>{
-    const ns = DB.notifications.filter(n=>n.track_id===t.track_id).sort((a,b)=>D(b.notify_date)-D(a.notify_date));
-    return `<div class="card" style="border-left:5px solid var(--accent)">
-      <div class="row"><b>${esc(t.track_id)}</b>${tag(t.status)}<span class="spacer"></span>
-        ${t.status!=='expired'?`<button class="btn sm" data-toggle="${t.track_id}">${t.status==='active'?'暫停':'恢復'}</button>`:''}
-        <button class="btn sm danger" data-del="${t.track_id}">刪除</button></div>
-      <dl class="kv" style="margin-top:12px">
-        <dt>類別</dt><dd>${t.type_id?esc(typ(t.type_id).name):'<span class="muted">不限</span>'}</dd>
-        <dt>建築物</dt><dd>${t.buildings.length?t.buildings.map(b=>`<span class="chip">${esc(bld(b).name)}</span>`).join(' '):'<span class="muted">不限</span>'}</dd>
-        <dt>關鍵字</dt><dd>${t.keywords.length?t.keywords.map(k=>`<span class="chip">${esc(k)}</span>`).join(' '):'<span class="muted">不限</span>'}</dd>
-        <dt>顏色</dt><dd>${t.colors.length?colorChips(t.colors):'<span class="muted">不限</span>'}</dd>
-        <dt>期間</dt><dd>${fmtD(t.created_at)} – ${fmtD(t.expires_at)}</dd>
-      </dl>
-      <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-        <div class="small muted" style="margin-bottom:6px">通知紀錄（${ns.length}）</div>
-        ${ns.length?ns.map(n=>`<div class="row small"><span>${fmt(n.notify_date)}</span><a href="#/item/${n.item_id}">${esc(item(n.item_id).name)}</a></div>`).join(''):'<span class="small muted">尚無符合的物品</span>'}
-      </div>
-    </div>`;}).join('')}</div>` : `<div class="empty">還沒有追蹤條件，按右上角「建立追蹤」開始。</div>`}`;
+  <div class="page-head"><div><h2>失物追蹤</h2><p>告訴我們你遺失了什麼，有符合的拾獲物登記時，系統會寄信通知你。</p></div>
+    <div class="row"><button class="btn primary" id="new-track">＋ 建立追蹤</button></div></div>
+  ${trackSteps()}
+  ${tracks.length ? `<div class="table-wrap"><table class="item-table track-table">
+    <thead><tr><th>追蹤</th><th>類別</th><th>建築物</th><th>關鍵字</th><th>顏色</th><th>期間</th><th>通知紀錄</th><th>狀態</th><th></th></tr></thead>
+    <tbody>${tracks.map(t=>{
+      const ns = DB.notifications.filter(n=>n.track_id===t.track_id).sort((a,b)=>D(b.notify_date)-D(a.notify_date));
+      const any = '<span class="tk-any">不限</span>';
+      return `<tr>
+      <td><span class="tk-id">${esc(t.track_id)}</span></td>
+      <td>${t.type_id?esc(typ(t.type_id).name):any}</td>
+      <td>${t.buildings.length?`<div class="row small">${t.buildings.map(b=>`<span class="chip tk-bld">${esc(bld(b).name)}</span>`).join('')}</div>`:any}</td>
+      <td>${t.keywords.length?`<div class="row small">${t.keywords.map(k=>`<span class="chip tk-kw">#${esc(k)}</span>`).join('')}</div>`:any}</td>
+      <td>${t.colors.length?`<div class="row small">${colorChips(t.colors)}</div>`:any}</td>
+      <td>${fmtD(t.created_at)}<div class="muted small">至 ${fmtD(t.expires_at)}</div></td>
+      <td>${ns.length?ns.map(n=>`<div><a href="#/item/${n.item_id}">${esc(item(n.item_id).name)}</a><div class="muted small">${fmt(n.notify_date)}</div></div>`).join(''):'<span class="tk-any">尚無</span>'}</td>
+      <td>${tag(t.status)}</td>
+      <td><div class="row" style="flex-wrap:nowrap">${t.status!=='expired'?`<button class="btn sm" data-toggle="${t.track_id}">${t.status==='active'?'暫停':'恢復'}</button>`:''}<button class="btn sm danger" data-del="${t.track_id}">刪除</button></div></td>
+    </tr>`;}).join('')}</tbody></table></div>` : `<div class="empty">還沒有追蹤條件，按右上角「建立追蹤」開始。</div>`}`;
 }
 bind['m/tracks'] = () => {
   $('#new-track').onclick = () => {
@@ -85,15 +94,6 @@ bind['m/tracks'] = () => {
         buildings:fd._all.getAll('b'), keywords:fd.kw.split(/[,，]/).map(s=>s.trim()).filter(Boolean), colors:fd._all.getAll('c')});
       toast('已建立追蹤');
     }, '建立');
-  };
-  $('#run-match').onclick = () => {
-    let mails = 0, n = 0;
-    DB.tracks.filter(t=>t.user_id===meId() && t.status==='active').forEach(t=>{
-      const hits = DB.items.filter(it=>it.current_status==='claiming' && D(it.record_time) >= D(t.created_at) && trackMatches(t,it)
-        && !DB.notifications.some(x=>x.track_id===t.track_id && x.item_id===it.item_id));
-      if(hits.length){ mails++; hits.forEach(it=>{ DB.notifications.push({notification_id:nextId(DB.notifications,'notification_id','N'), track_id:t.track_id, item_id:it.item_id, notify_date:tick().toISOString()}); n++; }); }
-    });
-    render(); toast(mails ? `已寄出 ${mails} 封通知信，共 ${n} 件新物品` : '今天沒有新的符合物品');
   };
   document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>{ const t=DB.tracks.find(x=>x.track_id===b.dataset.toggle); t.status = t.status==='active'?'paused':'active'; render(); });
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>modal('刪除追蹤', `<p>確定要刪除 ${esc(b.dataset.del)} 嗎？相關通知紀錄也會一併刪除。</p>`, ()=>{
@@ -115,13 +115,18 @@ function mOrders(q){
     return `<div class="card row" style="border-left:5px solid var(--accent);gap:18px">
       <div class="photo" style="width:96px;font-size:34px">${ico(typ(item(s.item_id).type_id))}</div>
       <div style="flex:1;min-width:200px">
-        <div class="row"><b>${esc(x.selling_name)}</b>${tag(s.status)}</div>
-        <div class="muted small">${esc(ss.title)}・${esc(usr(ss.authority_id).user_name)}</div>
-        <div class="small">下單 ${fmt(s.order_time)}${s.status==='pending_payment'?`・<b>付款期限 ${fmt(dl)}（剩 ${left} 天）</b>`:''}${s.pickup_time?`・取貨 ${fmt(s.pickup_time)}`:''}</div>
+        <div class="row"><b class="ord-name">${esc(x.selling_name)}</b>${tag(s.status)}</div>
+        <dl class="ord-kv">
+          <dt>販售場次</dt><dd>${esc(ss.title)}</dd>
+          <dt>付款取貨</dt><dd>${esc(usr(ss.authority_id).user_name)}</dd>
+          <dt>下單時間</dt><dd>${fmt(s.order_time)}</dd>
+          ${s.status==='pending_payment'?`<dt>付款期限</dt><dd><b>${fmt(dl)}</b><span class="ord-left">剩 ${left} 天</span></dd>`:''}
+          ${s.pickup_time?`<dt>取貨時間</dt><dd>${fmt(s.pickup_time)}</dd>`:''}
+        </dl>
       </div>
       <span class="price">NT$ ${x.price}</span>
       ${s.status==='pending_payment'?`<button class="btn danger" data-cancel="${s.sale_id}">取消預約</button>`:''}
-    </div>`;}).join('')}</div>` : `<div class="empty">沒有「${SALE_STATUS[tab]}」的交易。<a href="#/sessions">逛逛拍賣會</a></div>`}`;
+    </div>`;}).join('')}</div>` : `<div class="empty">沒有「${SALE_STATUS[tab]}」的交易。</div>`}`;
 }
 bind['m/orders'] = () => {
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go('#/m/orders?tab='+b.dataset.tab));

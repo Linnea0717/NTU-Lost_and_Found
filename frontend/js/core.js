@@ -121,14 +121,13 @@ function renderChrome(parts){
     (h==='items'&&parts[0]==='item') || (h==='sessions'&&parts[0]==='session') || (h==='a/sessions'&&cur.startsWith('a/session/'));
   $('#mainnav').innerHTML = NAV[state.role].map(([h,l])=>{ const on = isOn(h);
     return `<a href="#/${h}" class="${on?'active':''}"${on?' aria-current="page"':''}>${navIcon(h)}${l}</a>`; }).join('');
-  $('.logo').setAttribute('href', '#/' + ROLE_HOME[state.role]);
   const tag = ROLE_TAG[state.role];
   $('#role-tag').hidden = !tag; $('#role-tag').textContent = tag || '';
   if(state.role==='guest'){
     $('#userbox').innerHTML = `<a class="login-btn ${cur==='login'?'on':''}" href="#/login">${navIcon('login')}登入</a>`;
   } else {
     const u = usr(meId());
-    const who = `<span class="uavatar">${esc(u.user_name.slice(0,1))}</span><span class="who"><b>${esc(u.user_name)}</b><small>${ROLE_LABEL[state.role]}</small></span>`;
+    const who = `<span class="uavatar">${esc(u.user_name.slice(0,1))}</span><span class="who"><b>${esc(u.user_name)}</b></span>`;
     $('#userbox').innerHTML = (state.role==='member'
         ? `<a class="user-chip ${cur==='m/profile'?'on':''}" href="#/m/profile" title="個人資料">${who}</a>`
         : `<span class="user-chip">${who}</span>`)
@@ -152,7 +151,7 @@ function render(){
     case 'items': html = pageItems(q); break;
     case 'item': html = pageItem(p1); break;
     case 'sessions': html = pageSessions(); break;
-    case 'session': html = pageSession(p1); break;
+    case 'session': html = p2 ? pageListing(p1, p2) : pageSession(p1); break;
     case 'm': html = guard('member', ()=>({profile:mProfile, tracks:mTracks, orders:()=>mOrders(q)}[p1]||mProfile)()); break;
     case 'a': html = guard('authority', ()=>p1==='session' ? aSession(p2) : ({dash:aDash, items:()=>aItems(q), sales:()=>aSales(q), sessions:aSessions, pending:aPending, discard:aDiscard}[p1]||aDash)()); break;
     case 'ad': html = guard('admin', ()=>({dash:adDash, users:()=>adUsers(q), buildings:adBuildings, types:adTypes, rules:adRules}[p1]||adDash)()); break;
