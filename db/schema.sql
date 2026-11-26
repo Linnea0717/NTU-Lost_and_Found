@@ -41,6 +41,11 @@ CREATE TABLE sell_rule (
   max_preserve_days  INT      NOT NULL
 );
 
+CREATE TABLE color (
+  color_id    CHAR(7)     PRIMARY KEY,  
+  color_name  VARCHAR(50) NOT NULL UNIQUE
+);
+
 -- ---------- 物品 ----------
 CREATE TABLE item (
   item_id               VARCHAR(11)  PRIMARY KEY,
@@ -63,8 +68,8 @@ CREATE TABLE item (
 
 CREATE TABLE item_colors (
   item_id  VARCHAR(11) REFERENCES item(item_id) ON DELETE CASCADE ON UPDATE CASCADE,
-  color    VARCHAR(50),
-  PRIMARY KEY (item_id, color)
+  color_id  CHAR(7)     REFERENCES color(color_id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  PRIMARY KEY (item_id, color_id)
 );
 
 CREATE TABLE item_status (
@@ -148,8 +153,8 @@ CREATE TABLE track_item_keywords (
 
 CREATE TABLE track_item_colors (
   track_id  VARCHAR(10) REFERENCES member_track(track_id) ON DELETE CASCADE ON UPDATE CASCADE,
-  color     VARCHAR(50),
-  PRIMARY KEY (track_id, color)
+  color_id  CHAR(7)     REFERENCES color(color_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  PRIMARY KEY (track_id, color_id)
 );
 
 CREATE TABLE notification (
@@ -161,7 +166,6 @@ CREATE TABLE notification (
   notify_date      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (track_id, item_id)
 );
-
 -- ---------- Row Level Security ----------
 -- 本系統由後端伺服器連線資料庫（不讓前端直接透過 Supabase Data API 存取），
 -- 因此所有表開啟 RLS 且不設 policy：anon / authenticated 一律無法存取，
@@ -171,6 +175,7 @@ ALTER TABLE building             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE authorities          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE type                 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sell_rule            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE color                ENABLE ROW LEVEL SECURITY;
 ALTER TABLE item                 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE item_colors          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE item_status          ENABLE ROW LEVEL SECURITY;
