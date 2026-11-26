@@ -173,5 +173,48 @@ function loginWall(role){
 }
 
 
+/* ---------------- 右下角浮動說明：聲明＋附檔 ---------------- */
+const HELP_DOC = {title:'國立臺灣大學校園遺失物處理要點', note:'106.05.16 行政會議修正', href:'assets/docs/ntu-lost-item-rules.pdf'};
+const NTU_UNITS_URL = 'https://www.ntu.edu.tw/administration/administration.html';
+const HELP_NOTICE = () => `
+  <section>
+    <p>本平台彙整臺大校內各保管單位公告之拾獲物資訊，供師生查詢與認領參考。拾獲物之保管、認領及逾期處置，均依《${HELP_DOC.title}》及各保管單位規定辦理，實際狀況以保管單位為準。</p>
+  </section>
+  <section><h4>附檔</h4>
+    <a class="help-file" href="${HELP_DOC.href}" target="_blank" rel="noopener">
+      <span class="help-file-ico" aria-hidden="true">PDF</span>
+      <span class="help-file-name"><b>${HELP_DOC.title}</b><small>${HELP_DOC.note}</small></span>
+      <span class="help-file-go" aria-hidden="true">↗</span>
+    </a>
+  </section>
+  <section class="help-contact">
+    <p>如有失物相關問題，歡迎洽詢相關處室。</p>
+    <a href="${NTU_UNITS_URL}" target="_blank" rel="noopener">臺大行政組織｜各處室聯絡資訊 ↗</a>
+  </section>`;
+
+function mountHelp(){
+  const root = document.createElement('div');
+  root.className = 'help-fab';
+  root.innerHTML = `
+    <div class="help-panel" id="help-panel" role="dialog" aria-labelledby="help-title" hidden>
+      <div class="help-head">
+        <h3 id="help-title">聲明</h3>
+        <button type="button" class="help-x" aria-label="關閉" data-help-close>×</button>
+      </div>
+      <div class="help-body">${HELP_NOTICE()}</div>
+    </div>
+    <button type="button" class="help-btn" aria-controls="help-panel" aria-expanded="false" title="聲明">
+      <img src="assets/help-bulb.png" alt="聲明">
+    </button>`;
+  document.body.appendChild(root);
+  const panel = root.querySelector('.help-panel'), btn = root.querySelector('.help-btn');
+  const toggle = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', open); root.classList.toggle('open', open); };
+  btn.onclick = () => toggle(panel.hidden);
+  root.addEventListener('click', e=>{ if(e.target.closest('[data-help-close]')) toggle(false); });
+  document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !panel.hidden){ toggle(false); btn.focus(); } });
+  document.addEventListener('click', e=>{ if(!panel.hidden && !root.contains(e.target)) toggle(false); });
+}
+
 /* 所有腳本載入後再啟動 */
 window.addEventListener('DOMContentLoaded', render);
+window.addEventListener('DOMContentLoaded', mountHelp);

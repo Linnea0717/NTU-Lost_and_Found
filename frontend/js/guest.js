@@ -8,7 +8,7 @@ function pageHome(){
     <div class="home-brand">
       <div class="home-heading">
         <h1 class="home-title">NTU Lost &amp; Found<svg class="home-ticks" viewBox="0 0 40 34" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M6 4 4 13"/><path d="M19 9l-6 8"/><path d="M33 19l-9 4"/></g></svg></h1>
-        <p class="home-tagline">選課不一定選得到，但失物一定找得到！</p>
+        <p class="home-sub">臺大整合式失物招領平台</p>
       </div>
       <div class="mascot-wrap" aria-hidden="true">
         <img class="spark s1" src="assets/float-umbrella.png" alt=""><img class="spark s2" src="assets/float-keys.png" alt=""><img class="spark s3" src="assets/float-headphones.png" alt=""><img class="spark s4" src="assets/float-badge.png" alt="">
