@@ -49,7 +49,7 @@
       pk: ("item_id", "last_update_time")),
 
     relation("Item_reclaimed",
-      ("item_id", "claimant_student_id", "claimant_name",
+      ("item_id", "claimant_user_id", "claimant_student_id", "claimant_name",
        "claimant_phone_number", "claimant_id_last4", "reclaimed_time"),
       pk: "item_id"),
 
@@ -109,6 +109,7 @@
     // Item history and reclaim
     fk("item_status.item_id", "item.item_id"),
     fk("item_reclaimed.item_id", "item.item_id"),
+    fk("item_reclaimed.claimant_user_id", "users.user_id"),
 
     // Selling
     fk("selling_session.authority_id", "authorities.user_id"),

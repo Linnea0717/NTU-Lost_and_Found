@@ -175,7 +175,7 @@
 
 + *接收失物提醒信件：* 系統每天 18:00 自動檢查有效的追蹤條件，依照物品登記時間，找出新登記且符合物品類別、建築物、關鍵字及顏色等條件的拾獲物品。若有符合條件的物品，系統會將同一追蹤條件下的所有符合物品整合為一封電子郵件寄送給使用者，並記錄通知紀錄，避免同一追蹤條件重複通知相同物品。
 
-+ *現場認領物品：* 使用者找到疑似遺失的物品後，可前往系統提供的保管單位提出認領。官方機構核對身分及物品特徵無誤後，交還物品並登記領回資訊，將狀態更新為「已領回」。系統會依據認領者電話號碼等資訊比對其帳號，若該使用者曾建立符合領回物品特徵（如類別、顏色等）的失物追蹤，則自動停止該追蹤，並將其狀態更新為已找到（found）。
++ *現場認領物品：* 使用者找到疑似遺失的物品後，可前往系統提供的保管單位提出認領。官方機構核對身分及物品特徵無誤後，交還物品並登記領回資訊，將狀態更新為「已領回」。已註冊的會員可在「我的帳號」頁面產生一次性的認領碼（10 分鐘內有效），於臨櫃認領時出示；官方機構輸入認領碼後，系統即將這筆領回紀錄連結到該會員帳號，並將該會員符合領回物品特徵（如類別、顏色等）的失物追蹤更新為已找到（found）。認領碼只用來連結帳號，並非認領的條件，沒有帳號或未出示認領碼者仍可照常認領；未出示認領碼的會員也可以自行將追蹤標記為已找到。
 
 + *預約購買逾期物品：* 使用者可以瀏覽官方機構建立的販售場次及商品資訊，在指定時間開始後，以先搶先得的方式預約購買。預約成功後，物品會被保留，使用者須於 7 天內完成付款，並依官方機構安排完成取貨程序。
 
@@ -188,7 +188,7 @@
 
 + *登錄與管理拾獲物品：* 官方機構可以新增拾獲物品資訊，包括物品名稱、類別、顏色、實際拾獲時間、完成登記時間、拾獲建築物、樓層、詳細地點描述及外觀描述，並記錄負責管理的 Authority 帳號、物品目前狀態及狀態更新時間。物品初次登記時，狀態為「招領中」，後續則依認領、逾期、販售或丟棄流程更新。
 
-+ *確認認領與登錄領回紀錄：* 官方機構依據認領者提供的身分、聯絡資料、物品特徵及相關證明，確認其是否為物品所有人。確認無誤後，登錄認領者資料及認領時間，建立成功認領紀錄，並將物品狀態更新為「已領回」。每件物品最多只能有一筆成功認領紀錄，完成認領後不再進入販售或丟棄流程。
++ *確認認領與登錄領回紀錄：* 官方機構依據認領者提供的身分、聯絡資料、物品特徵及相關證明，確認其是否為物品所有人。確認無誤後，登錄認領者資料及認領時間，建立成功認領紀錄，並將物品狀態更新為「已領回」；若認領者出示會員的認領碼，一併輸入以連結其帳號。每件物品最多只能有一筆成功認領紀錄，完成認領後不再進入販售或丟棄流程。
 
 
 + *管理逾期未領物品：* 系統會根據物品類別的認領期限及逾期處理規則，自動判斷物品是否符合販售或丟棄條件，並透過管理介面分別列出當日可安排上架販售及待丟棄的物品，提醒官方機構進行後續處理。官方機構可依據清單安排販售場次，或於實際處分物品後將物品狀態由「待處分」更新為「已處分」，確保系統紀錄與實際處理情況一致。
@@ -232,16 +232,16 @@
     entity((4, 7), [authority], name: <au>),
     entity((4, 11), [user], name: <us>, attrs: (
       attribute((3.4, 10.3), [user_id], key: true), attribute((2.7, 10.5), [user_name]), attribute((2.7, 11.5), [passwd]),
-      attribute((3.0, 12.1), [phone_number]), attribute((3.9, 12.5), [email]), attribute((4.8, 10.3), [role]), attribute((5.3, 10.8), [status]),
+      attribute((3.0, 12.1), [phone_number]), attribute((3.9, 12.5), [email]), attribute((4.8, 10.3), [role]), attribute((5.4, 11.4), [status]),
     )),
     // ---- 右：物品、狀態、領回 ----
     entity((8, 3.5), [item], name: <it>, attrs: (
       attribute((10.9, 0.0), [item_id], key: true), attribute((10.9, 0.55), [name]), attribute((10.9, 1.1), [color], multi: true), attribute((10.9, 1.65), [description]), attribute((10.9, 2.2), [found_time]), attribute((10.9, 2.75), [record_time]), attribute((10.9, 3.3), [found_floor]), attribute((10.9, 3.85), [location_description]), attribute((10.9, 4.4), [current_status]),
     )),
     weak-entity((8, -1.5), [item_status], name: <st>, attrs: (attribute((6.1, -1.5), [last_update_time], partial-key: true), attribute((9.9, -1.5), [status]))),
-    weak-entity((10.6, 6.6), [item_reclaimed], name: <rc>, attrs: (attribute((11.5, 5.3), [claimant_student_id]), attribute((11.7, 6), [claimant_name]), attribute((11.8, 6.7), [claimant_phone_number]), attribute((11.5, 7.5), [claimant_id_last4]), attribute((10.6, 8), [reclaimed_time]))),
+    weak-entity((10.6, 6.6), [item_reclaimed], name: <rc>, attrs: (attribute((11.5, 5.3), [claimant_student_id]), attribute((11.7, 6), [claimant_name]), attribute((11.8, 6.7), [claimant_phone_number]), attribute((11.5, 7.5), [claimant_id_last4]), attribute((9.5, 7.7), [reclaimed_time]))),
     // ---- 下：搶購 ----
-    weak-entity((8, 11), [selling_item], name: <si>, attrs: (attribute((8.6, 10), [selling_name]), attribute((9, 10.5), [photo_url]), attribute((9, 11.1), [price]))),
+    weak-entity((8, 11), [selling_item], name: <si>, attrs: (attribute((9.6, 11.9), [selling_name]), attribute((9.9, 11.35), [photo_url]), attribute((9.6, 10.8), [price]))),
     entity((6.1, 8), [selling_session], name: <ss>, attrs: (attribute((5.6, 7), [session_id], key: true), attribute((6.1, 6.5), [start_time]), attribute((6.6, 7), [end_time]))),
 
     id_rel_ship([has_rule], name: <hr>),
@@ -260,6 +260,8 @@
     part(<it>, <ra>, card: "1"), part(<rc>, <ra>, card: "1", total: true),
     rel_ship([has], name: <in>),
     part(<au>, <in>, card: "N", total: true), part(<bd>, <in>, card: "1"),
+    rel_ship((10.6, 9.4), [claimed_by], name: <cb>),
+    part(<rc>, <cb>, card: "N"), part(<us>, <cb>, card: "1", card-pos: 25%),
     rel_ship([Is_A], name: <ia>),
     part(<us>, <ia>, card: "1"), part(<au>, <ia>, card: "1", total: true),
     rel_ship([track_type], name: <tt>),
@@ -294,7 +296,7 @@
 - *物品*：每件物品一定屬於一個種類（`OF_TYPE`）、在某棟建築被拾獲（`FOUND_IN`），並由一個官方機構保管（`KEPT_BY`），三者都是全部參與。
 - *狀態紀錄*：物品的每次狀態變更記錄在 weak entity `ITEM_STATUS`，以更新時間 `last_update_time` 作為 partial key。每件物品登記時就有第一筆「招領中」，因此 `ITEM` 是 total participation。`ITEM` 上的 `current_status` 是最新一筆狀態，為了查詢效率而保留。
 - *販售規則*：只有能販售的種類才有販售規則，因此設計成依附在 `TYPE` 的 weak entity `SELL_RULE`，兩者一對一。
-- *領回*：領回紀錄 `ITEM_RECLAIMED` 依附在物品上，一件物品最多被領回一次，記錄領取人的學號（非學生可為空）、姓名、電話與證件末四碼。領回紀錄不直接連到 `USER`，以免增加管理室登記時的負擔，做個人遺失統計時，再以領取人的電話比對 `USER.phone_number`，比對不到就視為非系統用戶。
+- *領回*：領回紀錄 `ITEM_RECLAIMED` 依附在物品上，一件物品最多被領回一次，記錄領取人的學號（非學生可為空）、姓名、電話與證件末四碼。領取人若是會員且臨櫃出示認領碼，領回紀錄會透過 `CLAIMED_BY` 連到該會員的 `USER`；沒有帳號或未出示認領碼者不連結，因此兩邊都是 partial participation，一位會員可以有多筆領回紀錄。我們不以電話比對帳號，因為電話未經驗證、會員可以自行修改，若改成他人的電話，就能看到對方的找回紀錄或讓對方的追蹤被結束。
 - *失物追蹤*：會員可以建立多筆追蹤（`TRACKS`）。追蹤條件中的種類與建築都可以複選，因此 `MEMBER_TRACK` 分別與 `TYPE`、`BUILDING` 透過 `TRACK_TYPE`、`TRACK_BUILDING` 形成多對多關係，沒有指定代表不限種類或建築。種類與建築都可以不指定，因此 `MEMBER_TRACK` 在 `TRACK_TYPE` 與 `TRACK_BUILDING` 中是 partial participation。符合條件的新物品會產生通知 `NOTIFICATION`，每筆通知連到一筆追蹤與一件物品。一筆追蹤可以設定多個關鍵字與多個顏色，因此 `keyword` 與 `color` 是多值屬性；追蹤天數由會員自行設定，`expires_at` 記錄到期時間。
 - *搶購*：官方機構以 `HOSTS` 建立搶購場次 `SELLING_SESSION`。上架品 `SELLING_ITEM` 同時依附在物品與場次上，由兩者的 primary key 共同識別。一件物品若在某場次沒有賣出，可以在其他場次再次上架，因此 `ITEM` 與 `SELLING_ITEM` 是一對多。會員預約購買上架品時會產生一筆交易 `SALE`，以 `sale_id` 識別，記錄下單時間、取貨時間與交易狀態。預約可能被取消或逾期，之後同一件上架品可以再被預約，因此一件上架品可以有多筆交易，`SALE` 設計成獨立的 entity，分別以 `RESERVES` 連到預約的會員、以 `FOR_LISTING` 連到對應的上架品，兩者都是一對多。
 
@@ -334,7 +336,7 @@
 - `disposed`：已完成處分，例如丟棄、捐贈、交還銀行或送交警察機關（終止）。
 透過此關聯，系統可以保留物品歷次的狀態及其更新時間，追蹤物品從拾獲、認領、販售到最終處理的狀態變化歷程。
 
-當物品被領回時，系統會將領回者的相關資訊及領回時間儲存在 `Item_reclaimed`。此關聯以 `item_id` 作為主鍵及外鍵，參考 `Item` 的主鍵，使每件物品至多對應一筆領回紀錄，並將領回資訊與一般物品資料分開管理。
+當物品被領回時，系統會將領回者的相關資訊及領回時間儲存在 `Item_reclaimed`。此關聯以 `item_id` 作為主鍵及外鍵，參考 `Item` 的主鍵，使每件物品至多對應一筆領回紀錄，並將領回資訊與一般物品資料分開管理。領回者若以認領碼證明自己是會員，`claimant_user_id` 記錄其使用者 ID，參考 `Users` 的主鍵，否則為空值。領回紀錄必須永久保留，與帳號的連結只是輔助資訊，因此若帳號被刪除，此欄位設為空值（`ON DELETE SET NULL`）；由於帳號採軟刪除，實務上不會觸發。
 
 `Member_track` 用來儲存使用者設定的物品追蹤條件，包括追蹤 ID、使用者 ID、建立時間、到期時間及追蹤狀態，並以 `track_id` 作為主鍵，其中 `user_id` 參考 `Users` 的主鍵。每筆追蹤條件必定屬於一位使用者（`user_id` 為 NOT NULL）；若使用者資料列真的被移除，其追蹤條件也會一併刪除（ON DELETE CASCADE），避免留下沒有主人的追蹤。由於一筆追蹤條件可能包含多個物品類別、建築物、關鍵字及顏色，因此將這四項分別拆分為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 及 `TRACK_ITEM_COLORS` 四個關聯。
 
@@ -352,7 +354,7 @@
 
 本系統的資料表共有 @fig:all-schema 所示的十八個，各個資料表的欄位相關資訊依序呈現在表 1 到表 18。所有時間欄位皆使用 `TIMESTAMPTZ`（帶時區的時間戳記）：資料庫伺服器以 UTC 儲存時間，前端再依使用者所在時區（臺灣為 UTC+8）顯示，避免伺服器與使用者時區不同時出現時間偏差。
 
-長度固定的代碼（建築物 ID、物品類型 ID、學號、身分證末四碼）使用長度剛好的 `CHAR(n)`，會隨系統運作持續增加的流水號 ID 則使用 `VARCHAR(n)`。電話號碼一律只存數字，例如 `0912345678`，以便以電話比對領回紀錄與會員帳號。
+長度固定的代碼（建築物 ID、物品類型 ID、學號、身分證末四碼）使用長度剛好的 `CHAR(n)`，會隨系統運作持續增加的流水號 ID 則使用 `VARCHAR(n)`。電話號碼一律只存數字，例如 `0912345678`，避免同一支電話因格式不同（如 `0912-345-678`）而被視為不同號碼。
 
 #figure(
   kind: table,
@@ -484,6 +486,7 @@
   dictionary-table(
     (
       [`item_id`], [物品 ID], [`VARCHAR(11)`], [PK, FK: `ITEM(item_id)`], [NOT NULL], [],
+      [`claimant_user_id`], [領回會員 ID], [`VARCHAR(10)`], [FK: `USERS(user_id)`], [], [出示認領碼的會員才有值],
       [`claimant_student_id`], [領回者學生 ID], [`CHAR(9)`], [], [], [],
       [`claimant_name`], [領回者姓名], [`VARCHAR(50)`], [], [NOT NULL], [],
       [`claimant_phone_number`], [領回者電話], [`VARCHAR(20)`], [], [NOT NULL, CHECK], [僅限數字，例如 `0912345678`],
@@ -492,6 +495,7 @@
     ),
     references: (
       [`item_id`: `ITEM(item_id)`], [RESTRICT], [CASCADE],
+      [`claimant_user_id`: `USERS(user_id)`], [SET NULL], [CASCADE],
     ),
   )
 )
@@ -674,7 +678,7 @@
 
 在販售與追蹤功能中也採取相同原則。`SALES` 不記錄販售名稱與價格，而是以複合外鍵 `(item_id, session_id)` 參考 `SELLING_ITEM` 取得，避免 $"sale_id" -> ("item_id", "session_id") -> "price"$；`NOTIFICATION` 不記錄接收通知的使用者，而是由 `track_id` 經 `MEMBER_TRACK.user_id` 推得，避免 $"notification_id" -> "track_id" -> "user_id"$。
 
-值得注意的是 `ITEM_RECLAIMED`。在領回者為學生時，`claimant_student_id` 非空，而學號可以決定姓名，因此存在 $"item_id" -> "claimant_student_id" -> "claimant_name"$ 的關聯性。因此嚴格來說，此關聯並不滿足 3NF。我們選擇不將領回者拆成獨立的關聯，原因在於此關聯記錄的是「領回當下現場登記的資料」；此取捨的代價是同一位領回者的多筆紀錄之間不保證一致，但保證資料反映記錄當下的實際資訊。
+值得注意的是 `ITEM_RECLAIMED`。在領回者為學生時，`claimant_student_id` 非空，而學號可以決定姓名，因此存在 $"item_id" -> "claimant_student_id" -> "claimant_name"$ 的關聯性。因此嚴格來說，此關聯並不滿足 3NF。我們選擇不將領回者拆成獨立的關聯，原因在於此關聯記錄的是「領回當下現場登記的資料」；此取捨的代價是同一位領回者的多筆紀錄之間不保證一致，但保證資料反映記錄當下的實際資訊。同理，`claimant_user_id` 雖然連到會員帳號，紀錄中的姓名與電話仍是現場登記的資料，會員日後修改帳號資料不會改寫當時的紀錄。
 
 === BCNF
 
@@ -754,7 +758,7 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 === 分析：失物追蹤成效
 
-此分析比較追蹤條件設定的數量（物品類別、建築物、關鍵字、顏色中設定了幾種）與通知、找回的關係。「找回」定義為會員收到通知的物品後來由本人領回，以領回紀錄的電話比對會員帳號，與系統將追蹤更新為 `found` 的規則相同。指令以相關子查詢計算每筆追蹤的條件數與通知數，再以 `ROLLUP` 同時算出各組與全體的結果。
+此分析比較追蹤條件設定的數量（物品類別、建築物、關鍵字、顏色中設定了幾種）與通知、找回的關係。「找回」定義為會員收到通知的物品後來由本人領回，以領回紀錄的 `claimant_user_id` 對應追蹤的會員，與系統將追蹤更新為 `found` 的規則相同。指令以相關子查詢計算每筆追蹤的條件數與通知數，再以 `ROLLUP` 同時算出各組與全體的結果。
 
 
 == 效能分析與索引設計

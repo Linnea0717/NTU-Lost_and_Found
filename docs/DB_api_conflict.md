@@ -10,6 +10,7 @@ title: DB 與 API 文件對不上的地方
 | # | 問題 | API 文件 | schema／資料 |
 |---|---|---|---|
 | 12 | **哪些狀態可以登記領回** | 7.1：`reclaim` 允許 `claiming`、`overdue_pending` | 我們的設定是逾期後就不能領回：資料裡 `overdue_pending` 之後只會轉 `pending_sale` 或 `waiting_disposal`，沒有任何一筆是從 `overdue_pending` 轉 `reclaimed`。要嘛 API 改成只允許 `claiming`，要嘛 DB 這邊改生命週期規則（報告、Schema.md 第 4 節、資料都要跟著改） |
+| 13 | **領回紀錄與會員帳號（team_discussion 第 2 點採作法 B）** | `GET /api/me/reclaimed` 與登記領回自動設 `found` 都以電話比對 | ✅ DB 已改：`item_reclaimed` 新增 `claimant_user_id`（FK `users`，可 null，ON DELETE SET NULL），既有 35 筆會員領回已補上。API 要改成以 `claimant_user_id` 查詢找回紀錄、登記領回時驗證認領碼後寫入 `claimant_user_id`，並新增產生認領碼的 API；不要再以電話比對 |
 | 9 | **顏色清單** | 「後端驗證顏色必須在清單內」 | 待 `team_discussion.md` 第 1 點決定 |
 | 10 | **NoSQL 篩選欄位名稱** | query 用 `type_id`、`building_id`、`color`、`found_from/to`、`status` | `payload.filters` 是 `type_ids`、`building_ids`、`colors`、`found_date_from/to`；`view_listing` 用 `sell_session_id`。後端寫入 MongoDB 時要轉換欄位名稱（對照表見下方）。`status` 是否記錄待 `team_discussion.md` 第 6 點決定 |
 

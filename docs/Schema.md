@@ -47,6 +47,8 @@ title: Schema
     - status（已售出、已領回、已處理、招領中、可販售、販售中、逾期待處理）
 - Item_reclaimed (weak)
     - **item_id**
+    - claimant_user_id（FK → Users，臨櫃出示認領碼的會員才有值）
+        - 可 null；帳號被刪除時 SET NULL
     - claimant_student_id (學號)
         - 可 null
     - claimant_name
@@ -289,7 +291,9 @@ claiming（認領期限內）
 2. 在 `Item_reclaimed` 建立成功認領的紀錄。
 3. 將物品狀態改為 `reclaimed`。
 4. 結束該物品的後續販售及丟棄流程。
-5. 系統檢查追蹤條件：如果某個追蹤條件符合已認領物品的電話號碼與其他條件，就停止該追蹤。
+5. 若認領者是會員並出示一次性認領碼，Authority 一併輸入，系統把該會員寫入 `claimant_user_id`，並把該會員符合物品特徵的追蹤設為 `found`。
+
+認領碼只用來把領回紀錄連到帳號，不是認領的條件：沒有帳號或沒帶手機的人照常認領，`claimant_user_id` 留空；沒出示認領碼的會員可以自己把追蹤設為 `found`。不以電話比對帳號，因為電話沒有驗證，會員改成別人的電話就能看到對方的找回紀錄或結束對方的追蹤。
 
 `Item_reclaimed` 只記錄成功認領，不是所有認領申請的紀錄。每件物品最多只能成功認領一次。
 
@@ -526,6 +530,7 @@ claiming（認領期限內）
 - `Sales(item_id, session_id)` 必須以一組複合外鍵參照 `Selling_Item(item_id, session_id)`。
 - `Item_Status` 的複合主鍵為 `(item_id, last_update_time)`。
 - `Item_reclaimed.item_id` 是 PK/FK，確保同一件物品最多只有一筆成功認領紀錄。
+- `Item_reclaimed.claimant_user_id` 參照 `Users(user_id)`，可為 null，ON DELETE SET NULL（領回紀錄要永久保留）。
 - 同一件物品同一時間最多只能有一筆有效待付款交易。
 - 同一件物品最多只能有一筆已完成的販售交易。
 - `Notification(track_id, item_id)` 應具有唯一性。
@@ -544,7 +549,7 @@ claiming（認領期限內）
 | 管理人員更改類別規則 | 重新計算未完成處理的物品，不覆寫已完成結果。 |
 | 販售場次開始後才想新增物品 | 不允許新增至該場次。 |
 | 同一物品在不同場次有不同價格 | 各場次的 `Selling_Item.price` 獨立保存；有效預約期間不可修改該刊登價格。 |
-| 使用者認領成功 | 記錄 `Item_reclaimed`、更新物品狀態，並檢查是否要停止符合條件的追蹤。 |
+| 使用者認領成功 | 記錄 `Item_reclaimed`、更新物品狀態；有出示認領碼時寫入 `claimant_user_id`，並把該會員符合條件的追蹤設為 `found`。 |
 | 管理人員尚未實際丟棄物品 | 保持 `waiting_disposal`，不可直接標示 `disposed`。 |
 | Email 寄送失敗 | 目前尚未定義重試及寄送失敗紀錄機制，需確認是否納入實作。 |
 | 同一建築物有多個 Authority | 各官方帳號都屬於同一個建築物，不同 Authority 不能共用或管理同一建築物內其他帳號的場次。 |
