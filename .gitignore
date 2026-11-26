@@ -1,6 +1,8 @@
-.env
-*.env
+*.env.*
+!.env.example
 !db/.env.example
 .DS_Store
 __pycache__/
 .Rhistory
+.venv/
+*credentials*
