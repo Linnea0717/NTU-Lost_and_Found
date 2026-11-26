@@ -26,6 +26,9 @@ title: Schema
 - Sell_rule (weak)
     - **type_id**
     - max_preserve_days (最長存放期限，自開始保管開始，當超過最常存放期限就應該被丟棄)
+- Color
+    - **color_id**
+    - color_name
 - Item
     - **item_id**
     - name
@@ -40,7 +43,7 @@ title: Schema
     - current_status
 - Item_colors
     - **item_id**
-    - color
+    - **color_id** (fk: Color.color_id)
 - Item_Status
     - **item_id**
     - **last_update_time**
@@ -91,7 +94,7 @@ title: Schema
     - **keyword**
 - Track_item_colors
     - **track_id**
-    - **color**
+    - **color_id** (fk: Color.color_id)
 - Notification
     - **notification_id**
     - track_id

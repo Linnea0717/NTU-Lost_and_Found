@@ -302,7 +302,7 @@
 
 == Relational Database Schema Diagram <subsection:schema>
 
-由上節 ER Diagram 經過轉換後，形成由十八個關聯所組成的關聯式資料庫綱要，如 @fig:all-schema 所示。以下說明各關聯的用途、主要的主鍵與外鍵設計，以及系統的重要業務規則。
+由上節 ER Diagram 經過轉換後，形成由十九個關聯所組成的關聯式資料庫綱要，如 @fig:all-schema 所示。以下說明各關聯的用途、主要的主鍵與外鍵設計，以及系統的重要業務規則。
 
 #figure(
   align(center)[
@@ -321,7 +321,7 @@
 
 `Item` 是失物招領管理的核心關聯，用來記錄物品名稱、類型、描述、拾獲時間、登記時間、拾獲建築物、樓層、位置描述、負責保管的 Authority，以及目前狀態，並以 `item_id` 作為主鍵。其中 `type_id` 參考 `Type` 的主鍵，`found_building_id` 參考 `Building` 的主鍵，而 `authority_id` 參考 `Authorities` 的主鍵。
 
-由於一件物品可能具有多種顏色，因此將顏色資訊獨立儲存於 `ITEM_COLORS` 關聯，以 `item_id` 與 `color` 組成複合主鍵，並透過 `item_id` 參考 `Item` 的主鍵。
+`Color` 用來維護系統提供的顏色選項，以 `color_id` 作為主鍵，並以唯一的 `color_name` 儲存顯示名稱。物品與顏色為多對多關係，因此以 `ITEM_COLORS` 關聯記錄物品的顏色，使用 `(item_id, color_id)` 作為複合主鍵；其中 `item_id` 參考 `Item`，`color_id` 參考 `Color`。
 
 `Item_Status` 用來記錄物品的狀態變更歷史，包括物品 ID、狀態更新時間及當時的物品狀態，並以 `(item_id, last_update_time)` 作為複合主鍵。其中 `item_id` 同時作為外鍵，參考 `Item` 的主鍵。`status` 用來記錄物品在不同處理階段的狀態，其可能值及意義如下：
 #set list(indent: 4em, body-indent: 0.5em)
@@ -340,7 +340,7 @@
 
 `Member_track` 用來儲存使用者設定的物品追蹤條件，包括追蹤 ID、使用者 ID、建立時間、到期時間及追蹤狀態，並以 `track_id` 作為主鍵，其中 `user_id` 參考 `Users` 的主鍵。每筆追蹤條件必定屬於一位使用者（`user_id` 為 NOT NULL）；若使用者資料列真的被移除，其追蹤條件也會一併刪除（ON DELETE CASCADE），避免留下沒有主人的追蹤。由於一筆追蹤條件可能包含多個物品類別、建築物、關鍵字及顏色，因此將這四項分別拆分為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 及 `TRACK_ITEM_COLORS` 四個關聯。
 
-`TRACK_ITEM_TYPES` 以 `(track_id, type_id)` 作為複合主鍵，記錄一筆追蹤條件所涵蓋的物品類別；`TRACK_ITEM_BUILDINGS` 以 `(track_id, building_id)` 作為複合主鍵，記錄涵蓋的建築物；`TRACK_ITEM_KEYWORDS` 以 `(track_id, keyword)` 作為複合主鍵，記錄追蹤關鍵字；`TRACK_ITEM_COLORS` 則以 `(track_id, color)` 作為複合主鍵，記錄追蹤顏色。四個關聯中的 `track_id` 均參考 `Member_track` 的主鍵，`TRACK_ITEM_TYPES` 中的 `type_id` 與 `TRACK_ITEM_BUILDINGS` 中的 `building_id` 則分別參考 `Type` 與 `Building` 的主鍵。當追蹤條件未設定特定物品類別、建築物、關鍵字或顏色時，對應的子關聯不會有該筆 `track_id` 的資料，代表該項條件不受限制。
+`TRACK_ITEM_TYPES` 以 `(track_id, type_id)` 作為複合主鍵，記錄一筆追蹤條件所涵蓋的物品類別；`TRACK_ITEM_BUILDINGS` 以 `(track_id, building_id)` 作為複合主鍵，記錄涵蓋的建築物；`TRACK_ITEM_KEYWORDS` 以 `(track_id, keyword)` 作為複合主鍵，記錄追蹤關鍵字；`TRACK_ITEM_COLORS` 則以 `(track_id, color_id)` 作為複合主鍵，記錄追蹤顏色。四個關聯中的 `track_id` 均參考 `Member_track` 的主鍵；`TRACK_ITEM_TYPES` 中的 `type_id`、`TRACK_ITEM_BUILDINGS` 中的 `building_id`，以及 `TRACK_ITEM_COLORS` 中的 `color_id`，分別參考 `Type`、`Building` 與 `Color` 的主鍵。當追蹤條件未設定特定物品類別、建築物、關鍵字或顏色時，對應的子關聯不會有該筆 `track_id` 的資料，代表該項條件不受限制。
 
 `Notification` 用來記錄系統產生的物品通知，包括通知 ID、追蹤 ID、物品 ID 及通知日期，並以 `notification_id` 作為主鍵。其中 `track_id` 參考 `Member_track` 的主鍵，而 `item_id` 參考 `Item` 的主鍵。透過這兩個外鍵，系統可以記錄每筆通知所對應的追蹤及符合條件的物品。此外，`(track_id, item_id)` 上設有 UNIQUE 限制，確保同一追蹤條件不會重複通知相同物品。
 
@@ -352,7 +352,7 @@
 
 == Data Dictionary
 
-本系統的資料表共有 @fig:all-schema 所示的十八個，各個資料表的欄位相關資訊依序呈現在表 1 到表 18。所有時間欄位皆使用 `TIMESTAMPTZ`（帶時區的時間戳記）：資料庫伺服器以 UTC 儲存時間，前端再依使用者所在時區（臺灣為 UTC+8）顯示，避免伺服器與使用者時區不同時出現時間偏差。
+本系統的資料表共有 @fig:all-schema 所示的十九個，各個資料表的欄位相關資訊依序呈現在表 1 到表 19。所有時間欄位皆使用 `TIMESTAMPTZ`（帶時區的時間戳記）：資料庫伺服器以 UTC 儲存時間，前端再依使用者所在時區（臺灣為 UTC+8）顯示，避免伺服器與使用者時區不同時出現時間偏差。
 
 長度固定的代碼（建築物 ID、物品類型 ID、學號、身分證末四碼）使用長度剛好的 `CHAR(n)`，會隨系統運作持續增加的流水號 ID 則使用 `VARCHAR(n)`。電話號碼一律只存數字，例如 `0912345678`，避免同一支電話因格式不同（如 `0912-345-678`）而被視為不同號碼。
 
@@ -428,6 +428,17 @@
 
 #figure(
   kind: table,
+  caption: [資料表 COLOR 的欄位資訊],
+  dictionary-table(
+    (
+      [`color_id`], [顏色 ID], [`CHAR(7)`], [PK], [NOT NULL], [],
+      [`color_name`], [顏色名稱], [`VARCHAR(50)`], [], [NOT NULL, UNIQUE], [],
+    ),
+  )
+)
+
+#figure(
+  kind: table,
   caption: [資料表 ITEM 的欄位資訊],
   dictionary-table(
     (
@@ -457,10 +468,11 @@
   dictionary-table(
     (
       [`item_id`], [物品 ID], [`VARCHAR(11)`], [PK, FK: `ITEM(item_id)`], [NOT NULL], [],
-      [`color`], [物品顏色], [`VARCHAR(50)`], [PK], [NOT NULL], [],
+      [`color_id`], [顏色 ID], [`CHAR(7)`], [PK, FK: `COLOR(color_id)`], [NOT NULL], [],
     ),
     references: (
       [`item_id`: `ITEM(item_id)`], [CASCADE], [CASCADE],
+      [`color_id`: `COLOR(color_id)`], [RESTRICT], [CASCADE],
     ),
   )
 )
@@ -621,10 +633,11 @@
   dictionary-table(
     (
       [`track_id`], [追蹤 ID], [`VARCHAR(10)`], [PK, FK: `MEMBER_TRACK(track_id)`], [NOT NULL], [],
-      [`color`], [追蹤顏色], [`VARCHAR(50)`], [PK], [NOT NULL], [],
+      [`color_id`], [顏色 ID], [`CHAR(7)`], [PK, FK: `COLOR(color_id)`], [NOT NULL], [],
     ),
     references: (
       [`track_id`: `MEMBER_TRACK(track_id)`], [CASCADE], [CASCADE],
+      [`color_id`: `COLOR(color_id)`], [CASCADE], [CASCADE],
     ),
   )
 )
@@ -654,7 +667,7 @@
 
 若關聯中的每個屬性都是簡單（simple）且單值（single-valued），也就是不含合成屬性（composite attribute）、多值屬性（multi-valued attribute）或重複群組（repeating group），則滿足 1NF。本系統從以下三方面處理。
 
-首先是多值屬性。一件物品可能同時具有多種顏色，一筆追蹤條件也可以設定多個物品類別、關鍵字、顏色與建築物。若將這些值直接存放在 `ITEM` 或 `MEMBER_TRACK` 中，單一欄位就必須容納多個值。因此我們將物品顏色獨立為 `ITEM_COLORS`，並將追蹤條件中的物品類別、關鍵字、顏色與建築物分別獨立為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_KEYWORDS`、`TRACK_ITEM_COLORS` 及 `TRACK_ITEM_BUILDINGS`。每一列只記錄一個值，並以「所屬物品或追蹤的 ID」加上「該值」作為複合主鍵。
+首先是多值屬性。一件物品可能同時具有多種顏色，一筆追蹤條件也可以設定多個物品類別、關鍵字、顏色與建築物。若將這些值直接存放在 `ITEM` 或 `MEMBER_TRACK` 中，單一欄位就必須容納多個值。因此我們將物品顏色獨立為 `ITEM_COLORS`，並將追蹤條件中的物品類別、關鍵字、顏色與建築物分別獨立為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_KEYWORDS`、`TRACK_ITEM_COLORS` 及 `TRACK_ITEM_BUILDINGS`。顏色名稱另由 `COLOR` 維護，兩個顏色關聯都以 `color_id` 參照該表；每一列只記錄一個所屬物品或追蹤及一個值，並以兩者組成複合主鍵。
 
 其次是重複群組。一件物品在生命週期中會經歷多次狀態變更，也可能在多個販售場次上架，每次上架又可能產生多筆交易。我們並未在 `ITEM` 中設置 `status_1`、`status_2` 之類的重複欄位，而是將狀態歷程記錄在 `ITEM_STATUS`、上架資訊記錄在 `SELLING_ITEM`、交易記錄在 `SALES`，使每一次事件各自成為一列。
 
@@ -690,7 +703,7 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 若關聯滿足 BCNF，且不存在非平凡的多值相依（multi-valued dependency）$X ->> Y$，其中 $X$ 不是超級鍵，則滿足 4NF。多值相依通常出現在一個關聯同時存放兩組以上彼此獨立的多值資料時。
 
-本系統中最可能出現多值相依的是追蹤條件。一筆追蹤的物品類別、建築物、關鍵字與顏色彼此獨立，若將它們合併存放在單一關聯 `TRACK_CONDITION(track_id, type_id, building_id, keyword, color)` 中，就會形成 $"track_id" ->> "type_id" | "building_id" | "keyword" | "color"$。此時若一筆追蹤的四項條件各設定兩個值，必須存放所有組合共 $2 times 2 times 2 times 2 = 16$ 列才能正確表達；每新增一個關鍵字，都要再新增與其他條件組合數量相同的列，漏掉任何一列都會使資料表達出錯誤的條件。
+本系統中最可能出現多值相依的是追蹤條件。一筆追蹤的物品類別、建築物、關鍵字與顏色彼此獨立，若將它們合併存放在單一關聯 `TRACK_CONDITION(track_id, type_id, building_id, keyword, color_id)` 中，就會形成 $"track_id" ->> "type_id" | "building_id" | "keyword" | "color_id"$。此時若一筆追蹤的四項條件各設定兩個值，必須存放所有組合共 $2 times 2 times 2 times 2 = 16$ 列才能正確表達；每新增一個關鍵字，都要再新增與其他條件組合數量相同的列，漏掉任何一列都會使資料表達出錯誤的條件。
 
 因此我們將四者分別拆成 `TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 與 `TRACK_ITEM_COLORS`，同樣的條件只需 $2 + 2 + 2 + 2 = 8$ 列。`ITEM_COLORS` 的情況相同，而其他關聯中不存在兩組以上彼此獨立的多值資料，因此本系統的綱要滿足 4NF。
 

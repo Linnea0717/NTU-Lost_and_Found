@@ -2,27 +2,15 @@
 
 2026-11-25 整理。
 
-## 1. 顏色清單
+## 1. 顏色清單（已完成）
 
 > Peggy: A or C 應該都行，洗資料基本上也是叫 AI 做，人工看一看而已
 > 
 > 方: 前端要做選單的話感覺多建一張表維護現存 color 比較好，這樣可以直接跟後端拿目前那張表有哪些顏色就好
 
-現況：
+決議與實作：新增 `color` 查找表，以 `color_id` 作為主鍵、`color_name` 維護顏色名稱。`item_colors(item_id, color_id)` 與 `track_item_colors(track_id, color_id)` 都以 `color_id` 外鍵參照 `color(color_id)`；目前 `color` 表維護 25 個顏色選項。
 
-- `item_colors` 有 225 種不同值，同色不同寫法很多（`黑`／`黑色`、`粉紅色`／`粉色`／`粉紅`、`黑紅色`／`紅黑色`）。
-- 17,139 件物品中有 11,548 件沒有顏色。
-- `track_item_colors` 的 `透明色`、`暗黑色`、`條紋色` 在物品端寫作 `透明`、`暗黑`、`條紋`，以字串相等比對會漏通知。
-- API 規格寫「顏色清單由後端定義，寫入時驗證必須在清單內」，清單內容尚未決定。
-
-| 作法 | 優點 | 缺點 |
-| --- | --- | --- |
-| A. 固定清單約 12～15 色，舊資料清洗成清單內的值 | 篩選與追蹤比對準確；前端下拉選單單純 | DB 組要寫對照表重洗 `item_colors`、`track_item_colors`；雙色（`黑紅色`）要拆成兩筆 |
-| B. 固定清單，舊資料不清洗 | 不必動資料 | 以顏色篩選或追蹤時大量漏掉舊物品，demo 時看得出來 |
-| C. 新增 `color` 查找表，`item_colors.color`、`track_item_colors.color` 加 FK | DB 層保證值域；報告的正規化章節有內容可寫 | 改 schema（第 18 張表）；清洗工作同 A |
-| D. 不限制值域，比對時正規化（例如去掉「色」字） | 不需要清單 | 規則補不完，`粉色`／`粉紅` 這類仍對不上 |
-
-建議：A。清單可以從 MongoDB `search` 紀錄實際用到的 10 色（`黑色`、`白色`、`灰色`、`銀色`、`紅色`、`粉紅色`、`藍色`、`深藍色`、`綠色`、`咖啡色`）出發，再補 `透明`、`黃`、`橘`、`紫`、`金`。
+舊資料曾有多種顏色寫法（例如 `黑`／`黑色`、`粉紅色`／`粉色`／`粉紅`）；目前物品與追蹤資料改以共同的 `color_id` 比對，避免顏色文字不一致造成條件比對遺漏。
 
 ## 2. 領回紀錄與會員帳號的對應
 
@@ -125,7 +113,7 @@ Schema 與 API 變更：
 | `item (current_status, record_time DESC)` | 遺失物列表預設條件：`claiming`，依登錄時間新到舊 |
 | `item (found_building_id, record_time DESC)` | 地圖點選建築物 |
 | `item (type_id, record_time DESC)` | 依類別篩選 |
-| `item_colors (color, item_id)` | 依顏色篩選 |
+| `item_colors (color_id, item_id)` | 依顏色篩選 |
 | `item (authority_id, current_status)` | Authority 物品管理頁、逾期處理清單 |
 | `pg_trgm` GIN（`name`、`description`） | 關鍵字搜尋 `ILIKE '%傘%'` |
 

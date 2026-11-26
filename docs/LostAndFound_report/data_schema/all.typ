@@ -33,6 +33,10 @@
       ("type_id", "max_preserve_days"),
       pk: "type_id"),
 
+    relation("Color",
+      ("color_id", "color_name"),
+      pk: "color_id"),
+
     relation("Item",
       ("item_id", "name", "type_id", "description",
        "found_time", "record_time", "found_building_id",
@@ -41,8 +45,8 @@
       pk: "item_id"),
 
     relation("Item_Colors",
-      ("item_id", "color"),
-      pk: ("item_id", "color")),
+      ("item_id", "color_id"),
+      pk: ("item_id", "color_id")),
 
     relation("Item_Status",
       ("item_id", "last_update_time", "status"),
@@ -84,8 +88,8 @@
       pk: ("track_id", "keyword")),
 
     relation("Track_Item_Colors",
-      ("track_id", "color"),
-      pk: ("track_id", "color")),
+      ("track_id", "color_id"),
+      pk: ("track_id", "color_id")),
 
     relation("Notification",
       ("notification_id", "track_id", "item_id", "notify_date"),
@@ -105,6 +109,7 @@
 
     // Item colors
     fk("item_colors.item_id", "item.item_id"),
+    fk("item_colors.color_id", "color.color_id"),
 
     // Item history and reclaim
     fk("item_status.item_id", "item.item_id"),
@@ -128,6 +133,7 @@
     fk("track_item_types.track_id", "member_track.track_id"),
     fk("track_item_types.type_id", "type.type_id"),
     fk("track_item_colors.track_id", "member_track.track_id"),
+    fk("track_item_colors.color_id", "color.color_id"),
     fk("track_item_keywords.track_id", "member_track.track_id"),
     fk("track_item_buildings.track_id", "member_track.track_id"),
     fk("track_item_buildings.building_id", "building.building_id"),
