@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NTU Lost & Found｜Authority</title>
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&display=swap" rel="stylesheet">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<meta name="theme-color" content="#FBFBF3">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="logo" href="#/"><span class="logo-mark"><img src="assets/logo.png" alt=""></span><span class="logo-text"><b>NTU Lost &amp; Found</b><small>臺大整合式失物招領平台</small></span></a>
+    <span class="role-tag" id="role-tag" hidden></span>
+    <span class="nav-divider" aria-hidden="true"></span>
+    <nav class="mainnav" id="mainnav"></nav>
+    <div class="userbox" id="userbox"></div>
+  </div>
+</header>
+<main id="app"></main>
+<div id="modal-root"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>window.APP_ROLE = 'authority';</script>
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/guest.js"></script>
+<script src="js/authority.js"></script>
+</body>
+</html>
