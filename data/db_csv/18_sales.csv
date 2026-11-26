@@ -1,0 +1,2 @@
+sale_id,item_id,session_id,buyer_user_id,order_time,pickup_time,status
+SALE49001,ITEM1900442,SESSION49001,USER1199,2026-11-17 21:00:22,,pending_payment
