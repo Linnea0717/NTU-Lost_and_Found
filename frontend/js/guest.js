@@ -2,9 +2,14 @@
    訪客（Guest）：公開頁面，四個角色頁面都會載入
    首頁、依地點、依類別、拾獲物清單、物品頁、拍賣會
    ===================================================================== */
+/* 首頁左側跳轉選單：[區塊 data-sec, 顯示文字] */
+const HOME_TOC = [['search','搜尋失物'],['about','關於平台'],['news','最新公告']];
 function pageHome(){
   return `
-  <section class="hero home">
+  <nav class="home-toc" aria-label="頁面導覽">
+    <ol>${HOME_TOC.map(([k,l])=>`<li><button type="button" data-toc="${k}">${l}</button></li>`).join('')}</ol>
+  </nav>
+  <section class="hero home" data-sec="search">
     <div class="home-brand">
       <div class="home-heading">
         <h1 class="home-title">NTU Lost &amp; Found<svg class="home-ticks" viewBox="0 0 40 34" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M6 4 4 13"/><path d="M19 9l-6 8"/><path d="M33 19l-9 4"/></g></svg></h1>
@@ -17,15 +22,15 @@ function pageHome(){
     </div>
     <form class="home-search" id="home-search" role="search">
       <div class="searchbox">
-        <input name="kw" placeholder="輸入物品名稱或特徵，例如：藍色雨傘、學生證" aria-label="查詢拾獲物">
+        <input name="q" placeholder="輸入物品名稱或特徵，例如：藍色雨傘、學生證" aria-label="查詢拾獲物">
         <button class="btn primary">查詢</button>
       </div>
       <div class="home-filters">
-        <label class="hf"><span>類別</span><select name="type">${typeOptions('','全部類別')}</select></label>
-        <label class="hf"><span>拾獲建築物</span><select name="building">${bldOptions('','全部建築物')}</select></label>
+        <label class="hf"><span>類別</span><select name="type_id">${typeOptions('','全部類別')}</select></label>
+        <label class="hf"><span>拾獲建築物</span><select name="building_id">${bldOptions('','全部建築物')}</select></label>
         <label class="hf"><span>樓層</span><select name="floor">${opt('','全部樓層')}${floorList().map(f=>opt(f,f)).join('')}</select></label>
-        <label class="hf"><span>顏色</span><select name="color">${opt('','全部顏色')}${itemColors().map(c=>opt(c,c)).join('')}</select></label>
-        <div class="hf hf-range"><span>拾獲日期</span><div class="hf-dates"><input type="date" name="from" aria-label="拾獲日期（起）"><i aria-hidden="true">–</i><input type="date" name="to" aria-label="拾獲日期（迄）"></div></div>
+        <div class="hf hf-msel"><span>顏色（可複選）</span>${colorMulti()}</div>
+        <div class="hf hf-range"><span>拾獲日期</span><div class="hf-dates"><input type="date" name="found_from" aria-label="拾獲日期（起）"><i aria-hidden="true">–</i><input type="date" name="found_to" aria-label="拾獲日期（迄）"></div></div>
       </div>
     </form>
     <nav class="qcards" aria-label="快速查詢">
@@ -47,7 +52,58 @@ function pageHome(){
       </a>
     </nav>
   </section>
-  <section class="news" aria-labelledby="news-title">
+  <section class="about" aria-labelledby="about-title" data-sec="about">
+    <div class="about-intro">
+      <h2 id="about-title">關於平台</h2>
+      <div class="about-split">
+        <p class="about-q">翻遍<mark>駐警隊</mark>、<mark>總圖書館</mark>的失物招領公告，甚至滑遍<mark>臺大交流版</mark>，卻還是找不到自己的失物？</p>
+        <span class="about-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6.5 18.5 12 13 17.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <div class="about-a">
+          <p class="about-head">NTU Lost &amp; Found<br>讓尋找失物變得<mark>更簡單</mark>！</p>
+          <p class="about-body">我們將分散於校園各處的失物招領資訊整合至同一平台，透過快速查詢與失物追蹤功能，減少失主尋找物品所需的時間與心力，並提升校園失物管理效率。此外，平台也提供逾期物品販售服務，改善物品長期閒置的問題，共同打造更便利、友善且永續的校園生活。</p>
+        </div>
+      </div>
+    </div>
+    <ul class="about-points">
+      <li class="ap ap--search">
+        <svg class="ap-art" viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="27" cy="27" r="15" fill="#FFFDF6" stroke="#5E6548" stroke-width="4"/>
+          <path d="M21 22a8 8 0 0 1 7-5" fill="none" stroke="#BFD3A6" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M38.5 38.5 50 50" stroke="#A8794E" stroke-width="7" stroke-linecap="round"/>
+          <circle cx="22.5" cy="30" r="1.8" fill="#5E6548"/><circle cx="31.5" cy="30" r="1.8" fill="#5E6548"/>
+          <path d="M24.5 34q2.5 2 5 0" fill="none" stroke="#5E6548" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="19.5" cy="33.5" r="2" fill="#F4B9A8" opacity=".8"/><circle cx="34.5" cy="33.5" r="2" fill="#F4B9A8" opacity=".8"/>
+          <path d="M50 10v6M47 13h6" stroke="#E2B65E" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+        <b>一站查詢</b><span>分散於校園各處的失物招領資訊，整合至同一平台，輕鬆查詢拾獲物品。</span></li>
+      <li class="ap ap--track">
+        <svg class="ap-art" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M18 44V30a14 14 0 0 1 28 0v14l4 5H14z" fill="#F7D98B" stroke="#5E6548" stroke-width="3.5" stroke-linejoin="round"/>
+          <circle cx="32" cy="14" r="3" fill="#5E6548"/>
+          <path d="M27 53a5 5 0 0 0 10 0" fill="#A8794E" stroke="#5E6548" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="27.5" cy="35" r="1.8" fill="#5E6548"/><circle cx="36.5" cy="35" r="1.8" fill="#5E6548"/>
+          <path d="M29.5 39.5q2.5 2 5 0" fill="none" stroke="#5E6548" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="24.5" cy="38.5" r="2" fill="#F4B9A8" opacity=".9"/><circle cx="39.5" cy="38.5" r="2" fill="#F4B9A8" opacity=".9"/>
+          <path d="M51 20q4 5 0 10M55 17q6 8 0 16M13 20q-4 5 0 10" fill="none" stroke="#E2B65E" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+        <b>失物追蹤</b><span>設定失物追蹤，有符合條件的新物品登記時，就會收到通知。</span></li>
+      <li class="ap ap--sale">
+        <svg class="ap-art" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M12 30V15a3 3 0 0 1 3-3h15a3 3 0 0 1 2.1.9l19 19a3 3 0 0 1 0 4.2L36.1 51.1a3 3 0 0 1-4.2 0l-19-19A3 3 0 0 1 12 30z" fill="#F6C8A8" stroke="#5E6548" stroke-width="3.5" stroke-linejoin="round"/>
+          <circle cx="21" cy="21" r="3.2" fill="#FFFDF6" stroke="#5E6548" stroke-width="2.5"/>
+          <path d="M33 40.5c-4-3-7-5.6-7-8.3a3.3 3.3 0 0 1 7-1.2 3.3 3.3 0 0 1 7 1.2c0 2.7-3 5.3-7 8.3z" fill="#E8796B"/>
+          <path d="M50 8v6M47 11h6M56 20v4M54 22h4" stroke="#E2B65E" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <b>逾期拍賣</b><span>逾期物品販售服務，讓仍具使用價值的物品找到新主人，延續它們的價值。</span></li>
+    </ul>
+    <div class="found-card">
+      <div class="found-text">
+        <h3><svg class="found-warn" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="#F2B84B"/><path d="M12 9v5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.4" fill="#fff"/></svg>撿到別人的東西？</h3>
+        <p>拾獲物品後，請送交<b>就近的行政單位</b>，由管理人員統一保管並於本平台登記，方便失主查詢相關資訊及前往認領。為保障物品安全與個人隱私，請勿自行留存拾獲物品，或於網路上公開他人的證件及個人資料。</p>
+      </div>
+    </div>
+  </section>
+  <section class="news" aria-labelledby="news-title" data-sec="news">
     <div class="news-head">
       <h2 id="news-title">最新公告</h2>
     </div>
@@ -75,15 +131,45 @@ function pageHome(){
   </footer>`;
 }
 bind.home = () => {
-  /* 首頁搜尋：關鍵字＋篩選條件（與拾獲物清單相同） → 拾獲物清單 */
-  $('#home-search').onsubmit = e => { e.preventDefault();
-    const p = new URLSearchParams();
-    for(const [k,v] of new FormData(e.target)){ const val = String(v).trim(); if(val) p.set(k, val); }
-    go('#/items' + (p.toString() ? '?'+p : ''));
+  /* 跳轉選單：點擊平滑捲動到該區塊（不改網址 hash，避免觸發路由）；捲動時標示目前區塊 */
+  const head = () => ($('.topbar')?.offsetHeight || 0) + 16;
+  /* 點選後先固定標示該項，等捲動結束再恢復自動判斷（避免捲到頁底時跳到「最新公告」） */
+  let tocLock = null, lockTimer;
+  const unlockLater = ms => { clearTimeout(lockTimer); lockTimer = setTimeout(()=>tocLock = null, ms); };
+  document.querySelectorAll('[data-toc]').forEach(b=>b.onclick=()=>{
+    const el = $(`[data-sec="${b.dataset.toc}"]`); if(!el) return;
+    tocLock = b.dataset.toc; tocMark(tocLock); unlockLater(1000);
+    window.scrollTo({top: el.getBoundingClientRect().top + window.scrollY - head(), behavior:'smooth'});
+  });
+  const tocMark = k => document.querySelectorAll('[data-toc]').forEach(b=>b.classList.toggle('on', b.dataset.toc===k));
+  /* 目前區塊＝最後一個頂端已捲過導覽列下方的區塊；捲到底時標示最後一個 */
+  const tocUpdate = () => {
+    if(!$('.home-toc')) return window.removeEventListener('scroll', tocScroll);
+    const line = head() + 120, atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    let cur = HOME_TOC[0][0];
+    HOME_TOC.forEach(([k])=>{ const el = $(`[data-sec="${k}"]`); if(el && el.getBoundingClientRect().top <= line) cur = k; });
+    tocMark(atBottom ? HOME_TOC[HOME_TOC.length-1][0] : cur);
+    /* 頁尾捲到選單位置時淡出，避免蓋住頁尾文字 */
+    const toc = $('.home-toc'), foot = $('.site-footer');
+    if(foot) toc.classList.toggle('away', foot.getBoundingClientRect().top < toc.getBoundingClientRect().bottom + 24);
   };
+  const tocScroll = () => { if(tocLock) return unlockLater(200); tocUpdate(); };   /* 只讀 5 個區塊位置，直接計算即可 */
+  window.removeEventListener('scroll', window._tocScroll || (()=>{}));
+  window._tocScroll = tocScroll;
+  window.addEventListener('scroll', tocScroll, {passive:true});
+  tocUpdate();
+  /* 選單頂端對齊首頁大標題（首頁標題位置隨視窗高度變動，所以用量的） */
+  const tocAlign = () => { const toc = $('.home-toc'), title = $('.home-title'); if(!toc || !title) return window.removeEventListener('resize', tocAlign);
+    toc.style.top = Math.max(head(), title.getBoundingClientRect().top + window.scrollY + 4) + 'px'; };
+  window.removeEventListener('resize', window._tocAlign || (()=>{}));
+  window._tocAlign = tocAlign; window.addEventListener('resize', tocAlign);
+  tocAlign(); document.fonts?.ready.then(tocAlign);
+  /* 首頁搜尋：關鍵字＋篩選條件（與拾獲物清單相同） → 拾獲物清單 */
+  $('#home-search').onsubmit = e => { e.preventDefault(); const p = formQuery(e.target); go('#/items' + (p ? '?'+p : '')); };
+  bindMsel($('#home-search'));
   /* 已選條件的欄位加上 is-set 樣式 */
   const mark = () => document.querySelectorAll('.home-filters .hf').forEach(hf =>
-    hf.classList.toggle('is-set', [...hf.querySelectorAll('select,input')].some(el => el.value)));
+    hf.classList.toggle('is-set', [...hf.querySelectorAll('select,input')].some(el => el.type==='checkbox' ? el.checked : el.value)));
   $('#home-search').addEventListener('input', mark); $('#home-search').addEventListener('change', mark);
 };
 
@@ -103,14 +189,14 @@ function pageMap(){
   const cnt = id => DB.items.filter(i=>i.found_building_id===id && i.current_status==='claiming').length;
   const total = DB.buildings.reduce((n,b)=>n+cnt(b.building_id),0);
   const pins = DB.buildings.filter(b=>b.x!=null).map(b=>{ const n=cnt(b.building_id);
-    return `<a class="bpin ${n?'has':''}" data-b="${b.building_id}" style="left:${b.x}%;top:${b.y}%" href="#/items?building=${b.building_id}&status=claiming" aria-label="${esc(b.name)}，招領中 ${n} 件">
+    return `<a class="bpin ${n?'has':''}" data-b="${b.building_id}" style="left:${b.x}%;top:${b.y}%" href="#/items?building_id=${b.building_id}&status=claiming" aria-label="${esc(b.name)}，招領中 ${n} 件">
       ${n?`<span class="bpin-n">${n}</span>`:'<span class="bpin-dot"></span>'}<span class="bpin-tip">${esc(b.name)}${n?`・${n} 件`:''}</span></a>`; }).join('');
   const active = DB.buildings.filter(b=>cnt(b.building_id)).sort((a,b)=>cnt(b.building_id)-cnt(a.building_id));
   const groups = (active.length ? [['目前有招領物品', active]] : []).concat(bldGroups());
   const marks = Object.entries(LANDMARKS).map(([id,label])=>{ const b = bld(id); if(b.x==null) return '';
     return `<span class="blandmark ${cnt(id)?'below':''}" style="left:${b.x}%;top:${b.y}%">${esc(label)}</span>`; }).join('');
   const list = groups.map(([d,bs])=>`<div class="bgroup"><div class="bgroup-h">${esc(d)}</div>${bs.map(b=>{ const n=cnt(b.building_id);
-    return `<a class="brow ${n?'':'zero'}" data-b="${b.building_id}" data-name="${esc(b.name)}" href="#/items?building=${b.building_id}&status=claiming"><span>${esc(b.name)}${b.x==null?'<span class="brow-off" title="地圖上未標示">・未標示</span>':''}</span><span class="brow-n">${n}</span></a>`; }).join('')}</div>`).join('');
+    return `<a class="brow ${n?'':'zero'}" data-b="${b.building_id}" data-name="${esc(b.name)}" href="#/items?building_id=${b.building_id}&status=claiming"><span>${esc(b.name)}${b.x==null?'<span class="brow-off" title="地圖上未標示">・未標示</span>':''}</span><span class="brow-n">${n}</span></a>`; }).join('')}</div>`).join('');
   return `
   <div class="page-head"><div><h2>依地點快速查詢</h2><p>點選地圖上的標記或右側建築物，查看在該處拾獲、仍在招領中的物品。</p></div></div>
   <div class="campus">
@@ -145,78 +231,84 @@ function pageTypes(){
   <div class="page-head"><div><h2>依物品類別快速查詢</h2><p>選擇物品類別，查看目前招領中的物品。</p></div></div>
   <div class="grid type-grid">${DB.types.map(t=>{
     const n = DB.items.filter(i=>i.type_id===t.type_id && i.current_status==='claiming').length;
-    return `<a class="type-card" href="#/items?type=${t.type_id}&status=claiming"><div class="ico">${ico(t)}</div><b>${esc(t.name)}</b><span class="muted small">招領中 ${n} 件</span></a>`;
+    return `<a class="type-card" href="#/items?type_id=${t.type_id}&status=claiming"><div class="ico">${ico(t)}</div><b>${esc(t.name)}</b><span class="muted small">招領中 ${n} 件</span></a>`;
   }).join('')}</div>`;
 }
 
 function filterItems(list, q){
   return list.filter(i=>{
-    if(q.kw){ const k=q.kw.toLowerCase(); if(!(i.name+i.description+i.location_description+typ(i.type_id).name).toLowerCase().includes(k)) return false; }
-    if(q.type && i.type_id!==q.type) return false;
-    if(q.building && i.found_building_id!==q.building) return false;
-    if(q.color && !i.colors.includes(q.color)) return false;
+    if(q.q){ const k=q.q.toLowerCase(); if(!(i.name+i.description+i.location_description+typ(i.type_id).name).toLowerCase().includes(k)) return false; }
+    if(q.type_id && i.type_id!==q.type_id) return false;
+    if(q.building_id && i.found_building_id!==q.building_id) return false;
+    if(q.color && !qList(q.color).some(c=>i.colors.includes(c))) return false;
     if(q.floor && String(i.found_floor||'').toUpperCase()!==q.floor.toUpperCase()) return false;
-    if(q.status && i.current_status!==q.status) return false;
-    if(q.from && D(i.found_time) < D(q.from)) return false;
-    if(q.to && D(i.found_time) > D(q.to+'T23:59')) return false;
+    if(q.status && q.status!=='all' && i.current_status!==q.status) return false;   /* all＝不限狀態 */
+    if(q.found_from && D(i.found_time) < D(q.found_from)) return false;
+    if(q.found_to && D(i.found_time) > D(q.found_to+'T23:59')) return false;
     return true;
-  }).sort((a,b)=>D(b.found_time)-D(a.found_time));
+  }).sort((a,b)=>{ const k = q.sort==='found_time_desc' ? 'found_time' : 'record_time';   /* API 預設 record_time_desc */
+    return D(b[k])-D(a[k]) || String(b.item_id).localeCompare(String(a.item_id)); });
 }
 /* 線框圖：一排「目前篩選條件」＋「查詢框」，進階條件收在可展開區塊 */
-const itemColors = () => Object.keys(COLORS);
 function filterBar(q, statuses, base){
-  const colors = itemColors();
-  const adv = ['type','building','floor','color','status','from','to'].some(k=>q[k]);
+  const adv = ['type_id','building_id','floor','color','found_from','found_to','sort'].some(k=>q[k]);   /* 狀態有預設值（招領中），不因它展開 */
   return `<form id="filter" class="filter-wrap">
     <div class="filter-row">
       <div class="filter-chips">${activeChips(q, base)}</div>
       <div class="filter-search">
-        <input name="kw" value="${esc(q.kw||'')}" placeholder="查詢：名稱、描述、地點" aria-label="關鍵字查詢">
+        <input name="q" value="${esc(q.q||'')}" placeholder="查詢：名稱、描述、地點" aria-label="關鍵字查詢">
         <button class="btn primary sm">查詢</button>
       </div>
     </div>
     <details class="filter-more" ${adv?'open':''}>
       <summary>進階篩選</summary>
     <div class="form-grid">
-      <label class="field">類別<select name="type">${typeOptions(q.type,'全部類別')}</select></label>
-      <label class="field">拾獲建築物<select name="building">${bldOptions(q.building,'全部建築物')}</select></label>
+      <label class="field">類別<select name="type_id">${typeOptions(q.type_id,'全部類別')}</select></label>
+      <label class="field">拾獲建築物<select name="building_id">${bldOptions(q.building_id,'全部建築物')}</select></label>
       <label class="field">樓層<select name="floor">${opt('','全部樓層',q.floor)}${floorList().map(f=>opt(f,f,q.floor)).join('')}</select></label>
-      <label class="field">顏色<select name="color">${opt('','全部顏色',q.color)}${colors.map(c=>opt(c,c,q.color)).join('')}</select></label>
-      <label class="field">狀態<select name="status">${opt('','全部狀態',q.status)}${statuses.map(s=>opt(s,STATUS[s],q.status)).join('')}</select></label>
-      <label class="field">拾獲日期（起）<input type="date" name="from" value="${esc(q.from||'')}"></label>
-      <label class="field">拾獲日期（迄）<input type="date" name="to" value="${esc(q.to||'')}"></label>
+      <div class="field">顏色（可複選）${colorMulti(qList(q.color))}</div>
+      <label class="field">狀態<select name="status">${opt('all','全部狀態',q.status||'all')}${statuses.map(s=>opt(s,STATUS[s],q.status)).join('')}</select></label>
+      <label class="field">拾獲日期（起）<input type="date" name="found_from" value="${esc(q.found_from||'')}"></label>
+      <label class="field">拾獲日期（迄）<input type="date" name="found_to" value="${esc(q.found_to||'')}"></label>
+      <label class="field">排序<select name="sort">${opt('','最新登記',q.sort)}${opt('found_time_desc','最新拾獲',q.sort)}</select></label>
     </div>
     <div class="row" style="margin-top:12px"><button class="btn primary">套用篩選</button><button type="button" class="btn" id="clear-filter">清除全部</button></div>
     </details>
   </form>`;
 }
 function activeChips(q, base){
-  const L = {kw:v=>`關鍵字：${v}`, type:v=>`類別：${typ(v).name}`, building:v=>`建築：${bld(v).name}`, floor:v=>`樓層：${v}`, color:v=>`顏色：${v}`, status:v=>`狀態：${STATUS[v]}`, from:v=>`自 ${v}`, to:v=>`至 ${v}`};
-  const cs = Object.entries(q).filter(([k,v])=>v && L[k]);
-  const without = k => { const p = new URLSearchParams(q); p.delete(k); return base + (p.toString()?'?'+p:''); };
-  return cs.length ? cs.map(([k,v])=>`<a class="chip chip-x" href="${without(k)}" title="移除此條件">${esc(L[k](v))}<span aria-hidden="true">×</span></a>`).join(' ') : '<span class="muted small">全部物品（未設定篩選條件）</span>';
+  const L = {q:v=>`關鍵字：${v}`, type_id:v=>`類別：${typ(v).name}`, building_id:v=>`建築：${bld(v).name}`, floor:v=>`樓層：${v}`, color:v=>`顏色：${v}`, status:v=>`狀態：${STATUS[v]}`, found_from:v=>`自 ${v}`, found_to:v=>`至 ${v}`, sort:v=>v==='found_time_desc'?'依拾獲時間排序':''};
+  const cs = Object.entries(q).filter(([k,v])=>v && L[k] && !(k==='status' && v==='all')).flatMap(([k,v])=>MULTI_KEYS.includes(k) ? qList(v).map(x=>[k,x]) : [[k,v]]);
+  const without = (k, v) => { const p = new URLSearchParams(q);
+    const rest = MULTI_KEYS.includes(k) ? qList(q[k]).filter(x=>x!==v) : [];
+    rest.length ? p.set(k, rest.join(',')) : k==='status' ? p.set('status','all') : p.delete(k);   /* 移除狀態條件＝看全部狀態（不回到預設的招領中） */
+    p.delete('page'); return base + (p.toString()?'?'+p:''); };
+  return cs.length ? cs.map(([k,v])=>`<a class="chip chip-x" href="${without(k,v)}" title="移除此條件">${esc(L[k](v))}<span aria-hidden="true">×</span></a>`).join(' ') : '<span class="muted small">全部物品（未設定篩選條件）</span>';
 }
 function bindFilter(base){
   const f = $('#filter'); if(!f) return;
-  f.onsubmit = e => { e.preventDefault(); const p = new URLSearchParams(); for(const [k,v] of new FormData(f)) if(v) p.set(k,v); go(base + (p.toString()?'?'+p:'')); };
+  f.onsubmit = e => { e.preventDefault(); const p = formQuery(f); go(base + (p?'?'+p:'')); };
+  bindMsel(f);
   $('#clear-filter').onclick = () => go(base);
 }
 
+/* 拾獲物清單（GET /api/items）：預設只看「招領中」（API 第 4 節建議），分頁每頁 20 筆、最多前 1000 筆 */
 function pageItems(q){
-  const list = filterItems(DB.items, q);
+  q = {status:'claiming', ...q};
+  const {rows, meta, error} = paginate(filterItems(DB.items, q), q);
   return `
-  <div class="page-head"><div><h2>拾獲物清單</h2><p>共 ${list.length} 件符合條件</p></div></div>
+  <div class="page-head"><div><h2>拾獲物清單</h2><p>${totalText(meta)}</p></div></div>
   ${filterBar(q, Object.keys(STATUS), '#/items')}
-  ${list.length ? `<div class="table-wrap"><table class="item-table">
+  ${error ? `<div class="empty">${error}</div>` : rows.length ? `<div class="table-wrap"><table class="item-table">
     <thead><tr><th>物品</th><th>顏色</th><th>拾獲地點</th><th>拾獲時間</th><th>狀態</th></tr></thead>
-    <tbody>${list.map(i=>`<tr data-href="#/item/${i.item_id}">
+    <tbody>${rows.map(i=>`<tr data-href="#/item/${i.item_id}">
       <td><a href="#/item/${i.item_id}"><b>${ico(typ(i.type_id))} ${esc(i.name)}</b></a></td>
       <td><div class="row small">${colorChips(i.colors)}</div></td>
       <td>${esc(bld(i.found_building_id).name)} ${esc(i.found_floor||'')}<div class="muted small">${esc(i.location_description||'')}</div></td>
       <td>${fmt(i.found_time)}</td>
       <td>${tag(i.current_status)}</td>
-    </tr>`).join('')}</tbody></table></div>`
-  : `<div class="empty">沒有符合條件的物品。<a href="#/login">登入</a>後可以建立「失物追蹤」，有新物品時寄信通知你。</div>`}`;
+    </tr>`).join('')}</tbody></table></div>${pager(meta, '#/items', q)}`
+  : `<div class="empty">沒有符合條件的物品。</div>`}`;
 }
 bind.items = () => {
   bindFilter('#/items');
@@ -251,7 +343,7 @@ function pageItem(id){
 
 function pageSessions(){
   /* 只顯示進行中與尚未開始的場次（已結束不列出）；進行中在前，同組依開始時間排序 */
-  const order = {live:0, upcoming:1};
+  const order = {ongoing:0, upcoming:1};
   const list = DB.sessions.filter(s=>sessPhase(s)!=='ended')
     .sort((x,y)=>order[sessPhase(x)]-order[sessPhase(y)] || D(x.start_time)-D(y.start_time));
   return `
@@ -260,12 +352,12 @@ function pageSessions(){
   ${list.length ? `<div class="table-wrap"><table class="item-table">
     <thead><tr><th>場次</th><th>保管單位</th><th>開放時間</th><th>商品數</th><th>狀態</th></tr></thead>
     <tbody>${list.map(s=>{ const ph = sessPhase(s), n = DB.sellingItems.filter(x=>x.session_id===s.session_id).length;
-      return `<tr data-href="#/session/${s.session_id}" class="${ph==='live'?'sess-live':''}">
-      <td><a href="#/session/${s.session_id}"><b>${esc(s.title)}</b></a></td>
+      return `<tr data-href="#/session/${s.session_id}" class="${ph==='ongoing'?'sess-live':''}">
+      <td><a href="#/session/${s.session_id}"><b>${esc(sessDate(s))}</b></a><div class="muted small">${esc(s.session_id)}</div></td>
       <td>${esc(usr(s.authority_id).user_name)}<div class="muted small">${esc(authBld(s.authority_id).name)}</div></td>
       <td>${fmt(s.start_time)}<div class="muted small">至 ${fmt(s.end_time)}</div></td>
       <td>${n} 件</td>
-      <td>${ph==='live' ? `<div class="live-cell"><span class="live-badge"><span class="sb-pulse" aria-hidden="true"></span>進行中</span><a class="live-cta" href="#/session/${s.session_id}"><span class="lc-time">剩 ${timeLeft(s.end_time)}</span><span class="lc-go">去逛逛 →</span></a></div>` : `<span class="tag tag-soon">${PHASE[ph]}</span>`}</td>
+      <td>${ph==='ongoing' ? `<div class="live-cell"><span class="live-badge"><span class="sb-pulse" aria-hidden="true"></span>進行中</span><a class="live-cta" href="#/session/${s.session_id}"><span class="lc-time">剩 ${timeLeft(s.end_time)}</span><span class="lc-go">去逛逛 →</span></a></div>` : `<span class="tag tag-soon">${PHASE[ph]}</span>`}</td>
     </tr>`; }).join('')}</tbody></table></div>`
   : `<div class="empty">目前沒有進行中或即將開始的拍賣會。</div>`}`;
 }
@@ -298,12 +390,12 @@ function pageSession(id){
     return !active || active.session_id===id;
   });
   return `
-  <div class="page-head"><div><h2>${esc(s.title)}</h2><p>${esc(usr(s.authority_id).user_name)}・${fmt(s.start_time)} – ${fmt(s.end_time)}</p></div>
-    <div class="sess-banner sess-banner--${ph}"><div class="sb-main">${ph==='live' ? `<span class="sb-pulse" aria-hidden="true"></span>開賣中・距離結束還有 <b>${timeLeft(s.end_time)}</b>`
+  <div class="page-head"><div><h2>${esc(sessLabel(s))}</h2><p>${fmt(s.start_time)} – ${fmt(s.end_time)}</p></div>
+    <div class="sess-banner sess-banner--${ph}"><div class="sb-main">${ph==='ongoing' ? `<span class="sb-pulse" aria-hidden="true"></span>開賣中・距離結束還有 <b>${timeLeft(s.end_time)}</b>`
       : ph==='upcoming' ? `<b>${timeLeft(s.start_time)}</b> 後開賣，開賣前僅能瀏覽商品`
       : '本場次已結束'}</div></div></div>
   ${ph==='ended'?`<div class="notice" style="margin-bottom:16px">已成立的預約仍可在付款期限內完成交易。</div>`:''}
-  ${state.role==='guest' && ph==='live'?`<div class="notice" style="margin-bottom:16px"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</div>`:''}
+  ${state.role==='guest' && ph==='ongoing'?`<div class="notice" style="margin-bottom:16px"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</div>`:''}
   <div class="deals">${list.map(x=>{
     const {it, sale, canBuy, label} = listingState(x, s);
     return `<div class="deal ${sale?'deal--taken':''}">
@@ -324,7 +416,7 @@ function pageSession(id){
 function listingState(x, s){
   const it = item(x.item_id), ph = sessPhase(s);
   const sale = DB.sales.find(sa=>sa.item_id===x.item_id && sa.session_id===s.session_id && ['pending_payment','completed'].includes(sa.status));
-  const canBuy = !sale && ph==='live' && it.current_status==='selling' && state.role==='member';
+  const canBuy = !sale && ph==='ongoing' && it.current_status==='selling' && state.role==='member';
   const label = sale ? (sale.status==='completed'?'已售出':'已被預約') : ph==='upcoming' ? '尚未開賣' : ph==='ended' ? '場次已結束' : it.current_status!=='selling' ? '不可預約' : state.role!=='member' ? '登入後預約' : '立即預約';
   return {it, sale, canBuy, label, ph};
 }
@@ -335,7 +427,7 @@ function pageListing(sid, iid){
   const {it, sale, canBuy, label, ph} = listingState(x, s);
   const t = typ(it.type_id), a = usr(s.authority_id), ab = authBld(s.authority_id);
   const elsewhere = DB.sales.find(sa=>sa.item_id===iid && sa.session_id!==sid && ['pending_payment','completed'].includes(sa.status));
-  if(elsewhere) return `<div class="empty">此商品已在其他場次被預約。<a href="#/session/${sid}">回 ${esc(s.title)}</a></div>`;
+  if(elsewhere) return `<div class="empty">此商品已在其他場次被預約。<a href="#/session/${sid}">回 ${esc(sessLabel(s))}</a></div>`;
   return `
   <div class="listing ${sale?'deal--taken':''}">
     <div class="listing-photo deal-photo">${salePhoto(x, t)}
@@ -345,11 +437,11 @@ function pageListing(sid, iid){
       <h2>${esc(x.selling_name)}</h2>
       <div class="listing-price"><small>NT$</small>${x.price}</div>
       <button class="btn deal-btn listing-btn ${canBuy?'primary':''}" ${canBuy?`data-reserve="${x.item_id}"`:'disabled'}>${label}</button>
-      ${state.role==='guest' && ph==='live' && !sale ? `<p class="muted small" style="margin:8px 0 0"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</p>`:''}
+      ${state.role==='guest' && ph==='ongoing' && !sale ? `<p class="muted small" style="margin:8px 0 0"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</p>`:''}
       <div class="card listing-card">
         <h3 style="margin-bottom:12px">商品資訊</h3>
         <dl class="kv">
-          <dt>販售場次</dt><dd><a class="sess-btn" href="#/session/${sid}">${esc(s.title)} →</a></dd>
+          <dt>販售場次</dt><dd><a class="sess-btn" href="#/session/${sid}">${esc(sessLabel(s))} →</a></dd>
           <dt>付款取貨</dt><dd>${esc(a.user_name)}（${esc(ab.name)}）</dd>
           <dt>類別</dt><dd>${esc(t.name)}</dd>
           <dt>顏色</dt><dd>${colorChips(it.colors)}</dd>
@@ -373,19 +465,67 @@ bind.session = (q, id) => {
   });
 };
 
-/* ---------------- 登入（示範）：選擇示範帳號後進入對應角色頁面 ---------------- */
+/* ---------------- 登入（POST /api/auth/login：email、passwd）---------------- */
 function pageLogin(){
-  const acct = [
-    ['U001', '一般使用者', '查詢失物、建立失物追蹤、預約拍賣品', 'member.html#/'],
-    ['A01',  '官方機構',   '登記拾獲物、處理領回、管理拍賣場次', 'authority.html#/a/dash'],
-    ['U900', '系統管理者', '管理使用者、建築物、物品類別與規則', 'admin.html#/ad/dash'],
-  ];
   return `
   <div class="login-wrap">
-    <div class="page-head"><div><h2>登入</h2><p>示範環境：選擇一個帳號登入。</p></div></div>
-    <div class="login-list">${acct.map(([id,role,desc,href])=>{ const u = usr(id);
-      return `<a class="login-card" href="${href}"><span class="uavatar lg">${esc(u.user_name.slice(0,1))}</span>
-        <span class="login-info"><b>${esc(u.user_name)}</b><span class="muted small">${role}・${esc(u.email)}</span><span class="small">${desc}</span></span>
-        <span class="login-go" aria-hidden="true">→</span></a>`; }).join('')}</div>
+    <div class="page-head"><div><h2>登入</h2><p>使用註冊時的電子郵件與密碼登入。</p></div></div>
+    <form class="card auth-form" id="login-form" novalidate>
+      <p class="form-err" id="login-err" role="alert" hidden></p>
+      <label class="field">電子郵件<input type="email" name="email" required autocomplete="email" placeholder="例如：b13705999@ntu.edu.tw"><small class="err" data-err="email"></small></label>
+      <label class="field">密碼<input type="password" name="passwd" required autocomplete="current-password"><small class="err" data-err="passwd"></small></label>
+      <button class="btn primary auth-submit">登入</button>
+    </form>
+    <p class="auth-switch">還沒有帳號？<a href="#/register">註冊一般會員</a></p>
   </div>`;
 }
+bind.login = () => {
+  const f = $('#login-form'), box = $('#login-err');
+  f.onsubmit = e => { e.preventDefault();
+    const d = Object.fromEntries(new FormData(f)), err = {};
+    if(!d.email.trim()) err.email = '請輸入電子郵件';
+    if(!d.passwd) err.passwd = '請輸入密碼';
+    box.hidden = true;
+    if(!showErrors(f, err)) return;
+    const u = DB.users.find(x=>x.email.toLowerCase()===d.email.trim().toLowerCase());
+    /* 帳號不存在或密碼錯誤一律回同一個訊息（401），避免洩漏哪些 email 已註冊 */
+    if(!u || u.passwd !== d.passwd){ box.textContent = '電子郵件或密碼錯誤'; box.hidden = false; return; }
+    if(userStatus(u)==='deleted'){ box.textContent = '此帳號已停用，無法登入'; box.hidden = false; return; }
+    setLogin(u); saveDB(); location.href = ROLE_PAGE[u.role];
+  };
+};
+
+/* ---------------- 註冊（POST /api/auth/register）：建立 Member 帳號，註冊後直接登入 ---------------- */
+function pageRegister(){
+  return `
+  <div class="login-wrap">
+    <div class="page-head"><div><h2>註冊</h2><p>建立一般會員帳號，即可使用失物追蹤與拍賣預約。</p></div></div>
+    <form class="card auth-form" id="register-form" novalidate>
+      <label class="field">使用者名稱 *<input name="user_name" required maxlength="20" autocomplete="nickname"><small class="err" data-err="user_name"></small></label>
+      <label class="field">電子郵件 *<input type="email" name="email" required autocomplete="email" placeholder="例如：b13705999@ntu.edu.tw"><small class="err" data-err="email"></small></label>
+      <label class="field">電話號碼 *<input type="tel" name="phone_number" required autocomplete="tel" placeholder="例如：0912345678"><small class="hint">登記領回時會以電話比對帳號，請填寫常用號碼</small><small class="err" data-err="phone_number"></small></label>
+      <label class="field">密碼 *<input type="password" name="passwd" required minlength="8" autocomplete="new-password"><small class="hint">至少 8 個字元</small><small class="err" data-err="passwd"></small></label>
+      <label class="field">確認密碼 *<input type="password" name="passwd2" required autocomplete="new-password"><small class="err" data-err="passwd2"></small></label>
+      <button class="btn primary auth-submit">註冊並登入</button>
+    </form>
+    <p class="auth-switch">已經有帳號？<a href="#/login">登入</a></p>
+  </div>`;
+}
+bind.register = () => {
+  const f = $('#register-form');
+  f.onsubmit = e => { e.preventDefault();
+    const d = Object.fromEntries(new FormData(f)), phone = normPhone(d.phone_number), err = {};
+    if(!d.user_name.trim()) err.user_name = '請輸入使用者名稱';
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) err.email = '請輸入正確的電子郵件';
+    else if(DB.users.some(u=>u.email.toLowerCase()===d.email.toLowerCase())) err.email = '此電子郵件已被使用';
+    if(!/^[0-9]+$/.test(phone)) err.phone_number = '電話號碼只能包含數字';
+    else if(DB.users.some(u=>u.phone_number===phone)) err.phone_number = '此電話號碼已被使用';
+    if(d.passwd.length < 8) err.passwd = '密碼至少 8 個字元';
+    if(d.passwd2 !== d.passwd) err.passwd2 = '兩次輸入的密碼不一致';
+    if(!showErrors(f, err)) return;
+    const id = nextId(DB.users.filter(u=>u.user_id.startsWith('U')), 'user_id', 'U');
+    DB.users.push({user_id:id, user_name:d.user_name.trim(), phone_number:phone, email:d.email.trim(), role:'member', passwd:d.passwd});
+    setLogin(usr(id)); saveDB();
+    location.href = 'member.html#/m/profile';
+  };
+};

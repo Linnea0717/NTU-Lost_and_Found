@@ -1,143 +1,109 @@
 /* =====================================================================
    Admin
    ===================================================================== */
-function adDash(){
-  const role = r => DB.users.filter(u=>u.role===r).length;
-  const cnt = s => DB.items.filter(i=>i.current_status===s).length;
-  const max = Math.max(...Object.keys(STATUS).map(cnt), 1);
-  const recent = [...DB.itemStatus].sort((a,b)=>D(b.last_update_time)-D(a.last_update_time)).slice(0,10);
-  const pendingSales = DB.sales.filter(s=>s.status==='pending_payment');
-  const dupRisk = DB.items.filter(i=>DB.sales.filter(s=>s.item_id===i.item_id && s.status==='pending_payment').length>1);
+/* 系統紀錄：彙整物品狀態變更、交易、領回、追蹤與通知，依時間新到舊 */
+const LOG_TYPES = {item:'物品狀態', sale:'交易', reclaim:'領回', track:'追蹤'};
+function activityLog(){
+  const L = [];
+  DB.itemStatus.forEach(r=>{ const it = item(r.item_id); if(it) L.push({t:r.last_update_time, type:'item', what:`<a href="#/item/${it.item_id}">${esc(it.name)}</a>`, who:usr(it.authority_id).user_name, detail:tag(r.status)}); });
+  DB.sales.forEach(sa=>{ const x = DB.sellingItems.find(si=>si.item_id===sa.item_id && si.session_id===sa.session_id), name = esc(x?.selling_name || item(sa.item_id)?.name || sa.item_id);
+    L.push({t:sa.order_time, type:'sale', what:name, who:usr(sa.buyer_user_id).user_name, detail:`預約 ${sa.sale_id}`});
+    if(sa.pickup_time) L.push({t:sa.pickup_time, type:'sale', what:name, who:usr(sess(sa.session_id)?.authority_id).user_name, detail:'登記取貨'}); });
+  DB.reclaimed.forEach(r=>{ const it = item(r.item_id); if(it) L.push({t:r.reclaimed_time, type:'reclaim', what:`<a href="#/item/${it.item_id}">${esc(it.name)}</a>`, who:usr(it.authority_id).user_name, detail:`領回者 ${esc(r.claimant_name)}`}); });
+  DB.tracks.forEach(t=>L.push({t:t.created_at, type:'track', what:esc(t.track_id), who:usr(t.user_id).user_name, detail:'建立追蹤'}));
+  DB.notifications.forEach(n=>{ const t = DB.tracks.find(x=>x.track_id===n.track_id), it = item(n.item_id);
+    L.push({t:n.notify_date, type:'track', what:it?`<a href="#/item/${it.item_id}">${esc(it.name)}</a>`:esc(n.item_id), who:t?usr(t.user_id).user_name:'—', detail:`寄送通知（${esc(n.track_id)}）`}); });
+  return L.sort((a,b)=>D(b.t)-D(a.t));
+}
+function adDash(q={}){
+  const cnt = k => DB.items.filter(i=>i.current_status===k).length, max = Math.max(...Object.keys(STATUS).map(cnt), 1);
+  const type = LOG_TYPES[q.type] ? q.type : '';
+  const all = activityLog(), {rows, meta} = paginate(type ? all.filter(l=>l.type===type) : all, q);
   return `
-  <div class="page-head"><div><h2>管理總覽</h2><p>平台整體狀況與資料完整性檢查</p></div></div>
-  <div class="grid g4">
-    <div class="stat"><div class="l">Member</div><div class="n">${role('member')}</div></div>
-    <div class="stat"><div class="l">Authority</div><div class="n">${role('authority')}</div></div>
-    <div class="stat"><div class="l">拾獲物總數</div><div class="n">${DB.items.length}</div></div>
-    <div class="stat"><div class="l">有效追蹤</div><div class="n">${DB.tracks.filter(t=>t.status==='active').length}</div></div>
-  </div>
-  <div class="grid g2" style="margin-top:16px">
-    <div class="card"><h3 style="margin-bottom:12px">全平台物品狀態</h3>
-      ${Object.keys(STATUS).map(s=>`<div class="bar-row"><span>${STATUS[s]}</span><div class="bar"><i style="width:${cnt(s)/max*100}%"></i></div><b>${cnt(s)}</b></div>`).join('')}
+  <div class="page-head"><div><h2>管理總覽</h2><p>物品狀態、保存天數設定與系統紀錄</p></div></div>
+  <div class="grid dash-grid">
+    <div class="card"><div class="log-head"><h3>全平台物品狀態</h3><span class="muted small">共 ${DB.items.length} 件</span></div>
+      ${Object.keys(STATUS).map(k=>`<div class="bar-row"><span>${STATUS[k]}</span><div class="bar"><i style="width:${cnt(k)/max*100}%"></i></div><b>${cnt(k)}</b></div>`).join('')}
     </div>
-    <div class="card"><h3 style="margin-bottom:12px">資料完整性檢查</h3>
-      <div class="row small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>同一物品重複有效預約</span><span class="spacer"></span>${dupRisk.length?`<b style="color:var(--danger)">${dupRisk.length} 筆</b>`:'<span class="tag">正常</span>'}</div>
-      <div class="row small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>role=authority 但缺 AUTHORITIES 紀錄</span><span class="spacer"></span>${(n=>n?`<b style="color:var(--danger)">${n} 筆</b>`:'<span class="tag">正常</span>')(DB.users.filter(u=>u.role==='authority'&&!DB.authorities.some(a=>a.user_id===u.user_id)).length)}</div>
-      <div class="row small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>overdue_action=sell 但缺 SELL_RULE</span><span class="spacer"></span>${(n=>n?`<b style="color:var(--danger)">${n} 筆</b>`:'<span class="tag">正常</span>')(DB.types.filter(t=>t.overdue_action==='sell'&&!rule(t.type_id)).length)}</div>
-      <div class="row small" style="padding:6px 0"><span>進行中的待付款交易</span><span class="spacer"></span><b>${pendingSales.length}</b></div>
+    <div class="card"><div class="log-head"><h3>最長保存天數</h3><span class="muted small">可販售類別，自登記日起算；逾期未售出即轉為待丟棄</span></div>
+      <div class="table-wrap" style="border:none"><table class="rule-table">
+        <thead><tr><th>類別</th><th>招領天數</th><th>最長保存天數</th></tr></thead>
+        <tbody>${DB.sellRules.map(r=>{ const t = typ(r.type_id);
+          return `<tr><td>${ico(t)} ${esc(t.name)}</td><td>${t.max_claim_days}</td><td><input type="number" min="1" data-rule="${r.type_id}" value="${r.max_preserve_days}"> 天</td></tr>`; }).join('')}</tbody>
+      </table></div>
     </div>
   </div>
-  <div class="card" style="margin-top:16px"><h3 style="margin-bottom:12px">最近狀態變更紀錄</h3>
-    <div class="table-wrap" style="border:none"><table><thead><tr><th>時間</th><th>物品</th><th>保管單位</th><th>狀態</th></tr></thead>
-    <tbody>${recent.map(r=>{const it=item(r.item_id); return `<tr><td>${fmt(r.last_update_time)}</td><td><a href="#/item/${it.item_id}">${esc(it.name)}</a></td><td>${esc(usr(it.authority_id).user_name)}</td><td>${tag(r.status)}</td></tr>`;}).join('')}</tbody></table></div>
+  <div class="card" style="margin-top:16px">
+    <div class="log-head"><h3>系統紀錄</h3><span class="muted small">共 ${meta.total} 筆</span></div>
+    <div class="tabs log-tabs">${[['','全部'], ...Object.entries(LOG_TYPES)].map(([k,l])=>`<a class="${type===k?'on':''}" href="#/ad/dash${k?'?type='+k:''}">${l}<span class="count">${k?all.filter(x=>x.type===k).length:all.length}</span></a>`).join('')}</div>
+    <div class="table-wrap" style="border:none"><table><thead><tr><th>時間</th><th>類型</th><th>對象</th><th>內容</th><th>操作者／相關單位</th></tr></thead>
+    <tbody>${rows.map(l=>`<tr><td class="log-time">${fmt(l.t)}</td><td><span class="log-type log-type--${l.type}">${LOG_TYPES[l.type]}</span></td><td>${l.what}</td><td>${l.detail}</td><td>${esc(l.who)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">沒有紀錄</td></tr>'}</tbody></table></div>
+    ${pager(meta, '#/ad/dash', q)}
   </div>`;
 }
 
+/* 帳號管理（GET /api/admin/users：?role=、?status=、?q= 比對 user_name、email、phone_number；分頁） */
+const ROLE_ZH = {member:'一般會員', authority:'官方機構', admin:'系統管理員'};
 function adUsers(q){
-  const kw = (q.kw||'').toLowerCase(), r = q.role||'';
-  const list = DB.users.filter(u=>(!r||u.role===r) && (!kw || (u.user_id+u.user_name+u.email+u.phone_number).toLowerCase().includes(kw)));
+  const kw = (q.q||'').toLowerCase(), r = q.role||'', st = q.status||'';
+  const list = DB.users.filter(u=>(!r||u.role===r) && (!st||userStatus(u)===st) && (!kw || (u.user_name+u.email+u.phone_number).toLowerCase().includes(kw)));
+  const {rows, meta} = paginate(list, q);
+  const sel = 'padding:8px;border:1px solid var(--line);border-radius:8px';
   return `
-  <div class="page-head"><div><h2>使用者管理</h2><p>管理帳號角色與官方帳號所屬建築物</p></div></div>
+  <div class="page-head"><div><h2>使用者管理</h2><p>建立官方機構帳號、停用或恢復帳號</p></div><button class="btn primary" id="new-authority">＋ 建立 Authority 帳號</button></div>
   <form class="row" id="ufilter" style="margin-bottom:14px">
-    <input name="kw" value="${esc(q.kw||'')}" placeholder="搜尋 ID、名稱、Email、電話" style="padding:8px 12px;border:1px solid var(--line);border-radius:8px;flex:1;min-width:200px">
-    <select name="role" style="padding:8px;border:1px solid var(--line);border-radius:8px">${opt('','全部角色',r)}${['member','authority','admin'].map(x=>opt(x,x,r)).join('')}</select>
+    <input name="q" value="${esc(q.q||'')}" placeholder="搜尋名稱、Email、電話" style="padding:8px 12px;border:1px solid var(--line);border-radius:8px;flex:1;min-width:200px">
+    <select name="role" style="${sel}">${opt('','全部角色',r)}${Object.entries(ROLE_ZH).map(([k,l])=>opt(k,l,r)).join('')}</select>
+    <select name="status" style="${sel}">${opt('','全部狀態',st)}${opt('active','啟用中',st)}${opt('deleted','已停用',st)}</select>
     <button class="btn primary">搜尋</button>
   </form>
   <div class="table-wrap"><table>
-    <thead><tr><th>ID</th><th>名稱</th><th>Email</th><th>電話</th><th>角色</th><th>所屬建築物（Authority）</th></tr></thead>
-    <tbody>${list.map(u=>{ const a = DB.authorities.find(x=>x.user_id===u.user_id);
-      return `<tr><td>${u.user_id}</td><td>${esc(u.user_name)}</td><td>${esc(u.email)}</td><td>${esc(u.phone_number)}</td>
-      <td><select data-role-of="${u.user_id}">${['member','authority','admin'].map(x=>opt(x,x,u.role)).join('')}</select></td>
-      <td>${u.role==='authority'?`<select data-bld-of="${u.user_id}">${bldOptions(a&&a.building_id, a?'':'（請選擇）')}</select>`:'<span class="muted">—</span>'}</td></tr>`;}).join('')}</tbody>
-  </table></div>`;
+    <thead><tr><th>ID</th><th>名稱</th><th>Email</th><th>電話</th><th>角色</th><th>所屬建築物</th><th>狀態</th><th></th></tr></thead>
+    <tbody>${rows.map(u=>{ const a = DB.authorities.find(x=>x.user_id===u.user_id), off = userStatus(u)==='deleted';
+      /* Admin 不能停用自己或其他 Admin（403） */
+      const canToggle = u.role!=='admin' && u.user_id!==meId();
+      return `<tr class="${off?'row-off':''}"><td>${u.user_id}</td><td>${esc(u.user_name)}</td><td>${esc(u.email)}</td><td>${esc(u.phone_number)}</td>
+      <td>${ROLE_ZH[u.role]}</td>
+      <td>${u.role==='authority'&&a?esc(bld(a.building_id).name):'<span class="muted">—</span>'}</td>
+      <td><span class="tag ${off?'dim':''}">${off?'已停用':'啟用中'}</span></td>
+      <td><div class="row" style="flex-wrap:nowrap">${canToggle?`<button class="btn sm ${off?'':'danger'}" data-toggle-user="${u.user_id}">${off?'恢復':'停用'}</button>`:'<span class="muted small">不可停用</span>'}</div></td></tr>`;}).join('') || '<tr><td colspan="8" class="muted">沒有符合的帳號</td></tr>'}</tbody>
+  </table></div>${pager(meta, '#/ad/users', q)}`;
 }
 bind['ad/users'] = () => {
-  $('#ufilter').onsubmit = e => { e.preventDefault(); const p = new URLSearchParams(); for(const [k,v] of new FormData(e.target)) if(v) p.set(k,v); go('#/ad/users'+(p.toString()?'?'+p:'')); };
-  document.querySelectorAll('[data-role-of]').forEach(s=>s.onchange=()=>{
-    const u = usr(s.dataset.roleOf);
-    if(u.role==='authority' && s.value!=='authority'){
-      if(DB.items.some(i=>i.authority_id===u.user_id) || DB.sessions.some(x=>x.authority_id===u.user_id)){ toast('此 Authority 仍保管物品或擁有場次，無法變更（RESTRICT）'); s.value='authority'; return; }
-      DB.authorities = DB.authorities.filter(a=>a.user_id!==u.user_id);
-    }
-    if(s.value==='authority' && !DB.authorities.some(a=>a.user_id===u.user_id)) DB.authorities.push({user_id:u.user_id, building_id:DB.buildings[0].building_id});
-    u.role = s.value; render(); toast(`${u.user_name} 角色已改為 ${u.role}`);
+  $('#ufilter').onsubmit = e => { e.preventDefault(); const p = formQuery(e.target); go('#/ad/users'+(p?'?'+p:'')); };
+  /* 停用／恢復（PUT /api/admin/users/{id}/status） */
+  document.querySelectorAll('[data-toggle-user]').forEach(b=>b.onclick=()=>{ const u = usr(b.dataset.toggleUser), off = userStatus(u)==='deleted';
+    modal(off?'恢復帳號':'停用帳號', `<p>確定要${off?'恢復':'停用'}「${esc(u.user_name)}」嗎？${off?'恢復後可再次登入。':u.role==='authority'?'停用後無法登入，其保管的物品與場次維持原狀。':'停用後無法登入，效果與會員自行刪除帳號相同。'}</p>`, ()=>{
+      u.status = off ? 'active' : 'deleted'; toast(off?'已恢復帳號':'已停用帳號');
+    }, off?'恢復':'停用');
   });
-  document.querySelectorAll('[data-bld-of]').forEach(s=>s.onchange=()=>{ DB.authorities.find(a=>a.user_id===s.dataset.bldOf).building_id = s.value; toast('已更新所屬建築物'); });
+  /* 建立 Authority（POST /api/admin/authorities：user_name、email、phone_number、passwd、building_id；同一個 transaction 寫入 users 與 authorities） */
+  $('#new-authority').onclick = () => modal('建立 Authority 帳號', `<div class="form-grid">
+      <label class="field">處室 *<select name="user_name" required>${opt('','（請選擇處室）')}${OFFICES.filter(o=>!DB.users.some(u=>u.role==='authority' && u.user_name===o)).map(o=>opt(o,o)).join('')}</select><small class="err" data-err="user_name"></small></label>
+      <label class="field">電子郵件 *<input type="email" name="email" required><small class="err" data-err="email"></small></label>
+      <label class="field">電話號碼 *<input type="tel" name="phone_number" required><small class="err" data-err="phone_number"></small></label>
+      <label class="field">初始密碼 *<input type="password" name="passwd" required autocomplete="new-password"><small class="hint">至少 8 個字元</small><small class="err" data-err="passwd"></small></label>
+      <label class="field">所屬建築物 *<select name="building_id" required>${bldOptions('', '（請選擇）')}</select><small class="err" data-err="building_id"></small></label>
+    </div>`, (fd, f)=>{
+    const phone = normPhone(fd.phone_number), err = {};
+    if(!OFFICES.includes(fd.user_name)) err.user_name = '請選擇處室';
+    else if(DB.users.some(u=>u.role==='authority' && u.user_name===fd.user_name)) err.user_name = '此處室已有帳號';
+    if(DB.users.some(u=>u.email.toLowerCase()===fd.email.toLowerCase())) err.email = 'email 已被使用';
+    if(!/^[0-9]+$/.test(phone)) err.phone_number = '電話號碼只能包含數字';
+    else if(DB.users.some(u=>u.phone_number===phone)) err.phone_number = '電話號碼已被使用';
+    if(fd.passwd.length < 8) err.passwd = '密碼至少 8 個字元';
+    if(!fd.building_id) err.building_id = '請選擇所屬建築物';
+    if(!showErrors(f, err)) return false;
+    const id = nextId(DB.users.filter(u=>u.role==='authority'), 'user_id', 'A', 2);
+    DB.users.push({user_id:id, user_name:fd.user_name.trim(), phone_number:phone, email:fd.email.trim(), role:'authority', passwd:fd.passwd, status:'active'});
+    DB.authorities.push({user_id:id, building_id:fd.building_id});
+    toast(`已建立 ${id}`);
+  }, '建立');
 };
 
-function adBuildings(){
-  const used = id => DB.items.some(i=>i.found_building_id===id) || DB.authorities.some(a=>a.building_id===id);
-  return `
-  <div class="page-head"><div><h2>建築物管理</h2></div><button class="btn primary" id="new-bld">＋ 新增建築物</button></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th>ID</th><th>名稱</th><th>所屬院系</th><th>拾獲物數</th><th>Authority 數</th><th></th></tr></thead>
-    <tbody>${DB.buildings.map(b=>`<tr><td>${b.building_id}</td>
-      <td><input data-bf="name" data-b="${b.building_id}" value="${esc(b.name)}"></td>
-      <td><input data-bf="department" data-b="${b.building_id}" value="${esc(b.department||'')}"></td>
-      <td>${DB.items.filter(i=>i.found_building_id===b.building_id).length}</td>
-      <td>${DB.authorities.filter(a=>a.building_id===b.building_id).length}</td>
-      <td><button class="btn sm danger" data-delb="${b.building_id}" ${used(b.building_id)?'disabled title="仍被物品或 Authority 參考（RESTRICT）"':''}>刪除</button></td></tr>`).join('')}</tbody>
-  </table></div>`;
-}
-bind['ad/buildings'] = () => {
-  document.querySelectorAll('[data-bf]').forEach(i=>i.onchange=()=>{ DB.buildings.find(b=>b.building_id===i.dataset.b)[i.dataset.bf] = i.value; toast('已儲存'); });
-  document.querySelectorAll('[data-delb]').forEach(b=>b.onclick=()=>{ DB.buildings = DB.buildings.filter(x=>x.building_id!==b.dataset.delb); DB.tracks.forEach(t=>t.buildings=t.buildings.filter(x=>x!==b.dataset.delb)); render(); toast('已刪除'); });
-  $('#new-bld').onclick = () => modal('新增建築物', `<div class="form-grid"><label class="field">名稱<input name="name" required maxlength="100"></label><label class="field">所屬院系<input name="department" value="其他" maxlength="50"></label></div>`, fd=>{
-    DB.buildings.push({building_id:nextId(DB.buildings,'building_id','BD',3), name:fd.name, department:fd.department||'其他', x:null, y:null}); toast('已新增');
-  }, '新增');
-};
-
-function adTypes(){
-  return `
-  <div class="page-head"><div><h2>物品類別管理</h2><p>修改規則只影響尚未完成最終處理的物品；已領回、已售出、已丟棄的結果不會被覆寫。</p></div><button class="btn primary" id="new-type">＋ 新增類別</button></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th>ID</th><th>圖示</th><th>名稱</th><th>最長招領天數</th><th>逾期處理</th><th>物品數</th></tr></thead>
-    <tbody>${DB.types.map(t=>`<tr><td>${t.type_id}</td><td style="font-size:20px">${ico(t)}</td>
-      <td><input data-tf="name" data-t="${t.type_id}" value="${esc(t.name)}"></td>
-      <td><input type="number" min="1" data-tf="max_claim_days" data-t="${t.type_id}" value="${t.max_claim_days}"></td>
-      <td><select data-tf="overdue_action" data-t="${t.type_id}">${overdueOpts(t.overdue_action)}</select></td>
-      <td>${DB.items.filter(i=>i.type_id===t.type_id).length}</td></tr>`).join('')}</tbody>
-  </table></div>`;
-}
-bind['ad/types'] = () => {
-  document.querySelectorAll('[data-tf]').forEach(i=>i.onchange=()=>{
-    const t = typ(i.dataset.t), f = i.dataset.tf;
-    if(f==='name' && DB.types.some(x=>x!==t && x.name===i.value)){ toast('類別名稱不可重複（UNIQUE）'); i.value=t.name; return; }
-    t[f] = f==='max_claim_days' ? Number(i.value) : i.value;
-    if(f==='overdue_action'){
-      if(i.value==='sell' && !rule(t.type_id)) DB.sellRules.push({type_id:t.type_id, max_preserve_days:60});
-      if(i.value!=='sell') DB.sellRules = DB.sellRules.filter(r=>r.type_id!==t.type_id);
-    }
-    toast('已儲存' + (f==='overdue_action'?'（已同步 SELL_RULE）':''));
-  });
-  $('#new-type').onclick = () => modal('新增物品類別', `<div class="form-grid">
-    <label class="field">名稱<input name="name" required maxlength="50"></label>
-    <label class="field">圖示（emoji）<input name="icon" value="📦" maxlength="4"></label>
-    <label class="field">最長招領天數<input type="number" name="days" min="1" value="30" required></label>
-    <label class="field">逾期處理<select name="action">${overdueOpts('sell')}</select></label>
-    <label class="field">最長存放天數（販售類）<input type="number" name="preserve" min="1" value="60"></label></div>`, fd=>{
-    if(DB.types.some(x=>x.name===fd.name)){ toast('類別名稱不可重複'); return false; }
-    const id = nextId(DB.types,'type_id','TYPE',2);
-    DB.types.push({type_id:id, name:fd.name, icon:fd.icon||'📦', max_claim_days:Number(fd.days), overdue_action:fd.action});
-    if(fd.action==='sell') DB.sellRules.push({type_id:id, max_preserve_days:Number(fd.preserve)});
-    toast('已新增');
-  }, '新增');
-};
-
-function adRules(){
-  return `
-  <div class="page-head"><div><h2>販售規則管理</h2><p>僅「逾期處理＝販售」的類別有販售規則。最長存放天數自登記日起算，超過仍未售出即轉為待丟棄。</p></div></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th>類別</th><th>最長招領天數</th><th>最長存放天數</th><th>目前逾期待處理</th><th>販售中 / 待販售</th></tr></thead>
-    <tbody>${DB.sellRules.map(r=>{ const t = typ(r.type_id), its = DB.items.filter(i=>i.type_id===r.type_id);
-      return `<tr><td>${ico(t)} ${esc(t.name)}</td><td>${t.max_claim_days}</td>
-      <td><input type="number" min="1" data-rule="${r.type_id}" value="${r.max_preserve_days}" style="max-width:110px"></td>
-      <td>${its.filter(i=>i.current_status==='overdue_pending').length}</td><td>${its.filter(i=>['selling','pending_sale'].includes(i.current_status)).length}</td></tr>`;}).join('')}</tbody>
-  </table></div>
-  <p class="muted small" style="margin-top:10px">要新增販售規則，請到「物品類別管理」把逾期處理改為「販售」。</p>`;
-}
-bind['ad/rules'] = () => document.querySelectorAll('[data-rule]').forEach(i=>i.onchange=()=>{
+/* 最長保存天數（PUT /api/admin/types/{id} 的 max_preserve_days） */
+bind['ad/dash'] = () => document.querySelectorAll('[data-rule]').forEach(i=>i.onchange=()=>{
   const r = rule(i.dataset.rule);
-  if(Number(i.value) < typ(r.type_id).max_claim_days){ toast('最長存放天數不應小於招領天數'); i.value=r.max_preserve_days; return; }
+  if(Number(i.value) < typ(r.type_id).max_claim_days){ toast('最長保存天數不應小於招領天數'); i.value=r.max_preserve_days; return; }
   r.max_preserve_days = Number(i.value); toast('已儲存');
 });

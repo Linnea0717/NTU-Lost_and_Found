@@ -208,15 +208,15 @@ const DB = {
     {type_id:'TYPE23', max_preserve_days:180},
   ],
   users: [
-    {user_id:'U001', user_name:'王小明', phone_number:'0912345678', email:'b13705999@ntu.edu.tw', role:'member'},
-    {user_id:'U002', user_name:'陳怡君', phone_number:'0922333444', email:'yichun@gmail.com', role:'member'},
-    {user_id:'U003', user_name:'林大華', phone_number:'0933555666', email:'dahua@ntu.edu.tw', role:'member'},
-    {user_id:'A01', user_name:'總圖一樓服務台', phone_number:'0233662326', email:'lib-desk@ntu.edu.tw', role:'authority'},
-    {user_id:'A02', user_name:'總圖行政處', phone_number:'0233662300', email:'lib-admin@ntu.edu.tw', role:'authority'},
-    {user_id:'A03', user_name:'駐警隊', phone_number:'0233669110', email:'police@ntu.edu.tw', role:'authority'},
-    {user_id:'A04', user_name:'保健中心', phone_number:'0233662151', email:'health@ntu.edu.tw', role:'authority'},
-    {user_id:'A05', user_name:'行政大樓服務台', phone_number:'0233662000', email:'admin-desk@ntu.edu.tw', role:'authority'},
-    {user_id:'U900', user_name:'系統管理員', phone_number:'0200000000', email:'admin@ntu-lf.tw', role:'admin'},
+    {user_id:'U001', user_name:'王小明', phone_number:'0912345678', email:'b13705999@ntu.edu.tw', role:'member', passwd:'ntu12345'},
+    {user_id:'U002', user_name:'陳怡君', phone_number:'0922333444', email:'yichun@gmail.com', role:'member', passwd:'ntu12345'},
+    {user_id:'U003', user_name:'林大華', phone_number:'0933555666', email:'dahua@ntu.edu.tw', role:'member', passwd:'ntu12345'},
+    {user_id:'A01', user_name:'總圖一樓服務台', phone_number:'0233662326', email:'lib-desk@ntu.edu.tw', role:'authority', passwd:'ntu12345'},
+    {user_id:'A02', user_name:'總圖行政組', phone_number:'0233662300', email:'lib-admin@ntu.edu.tw', role:'authority', passwd:'ntu12345'},
+    {user_id:'A03', user_name:'駐警隊', phone_number:'0233669110', email:'police@ntu.edu.tw', role:'authority', passwd:'ntu12345'},
+    {user_id:'A04', user_name:'保健中心管理室', phone_number:'0233662151', email:'health@ntu.edu.tw', role:'authority', passwd:'ntu12345'},
+    {user_id:'A05', user_name:'行政大樓管理室', phone_number:'0233662000', email:'admin-desk@ntu.edu.tw', role:'authority', passwd:'ntu12345'},
+    {user_id:'U900', user_name:'系統管理員', phone_number:'0200000000', email:'admin@ntu-lf.tw', role:'admin', passwd:'ntu12345'},
   ],
   authorities: [
     {user_id:'A01', building_id:'BD014'}, {user_id:'A02', building_id:'BD014'},
@@ -232,7 +232,7 @@ const DB = {
     {item_id:'I007', name:'有線耳機', type_id:'TYPE12', colors:['白色'], description:'Type-C 接頭，線材正常', found_time:'2026-09-20T11:00', record_time:'2026-09-20T11:30', found_building_id:'BD014', found_floor:'3F', location_description:'電腦區 12 號座位', authority_id:'A01', current_status:'selling'},
     {item_id:'I008', name:'灰色連帽外套', type_id:'TYPE19', colors:['灰色'], description:'M 號，口袋內無物品', found_time:'2026-10-01T18:00', record_time:'2026-10-02T09:00', found_building_id:'BD702', found_floor:'2F', location_description:'202 教室椅背', authority_id:'A01', current_status:'pending_sale'},
     {item_id:'I009', name:'統計學原文書', type_id:'TYPE20', colors:['藍色','白色'], description:'第 9 版，內頁有螢光筆劃記', found_time:'2026-10-05T16:00', record_time:'2026-10-05T16:30', found_building_id:'BD014', found_floor:'4F', location_description:'4F 書架旁桌面', authority_id:'A01', current_status:'overdue_pending'},
-    {item_id:'I010', name:'機車鑰匙', type_id:'TYPE22', colors:['黑色'], description:'附有小熊吊飾', found_time:'2026-10-01T08:30', record_time:'2026-10-01T09:00', found_building_id:'BD003', found_floor:'1F', location_description:'機車停車場出口', authority_id:'A01', current_status:'waiting_discard'},
+    {item_id:'I010', name:'機車鑰匙', type_id:'TYPE22', colors:['黑色'], description:'附有小熊吊飾', found_time:'2026-10-01T08:30', record_time:'2026-10-01T09:00', found_building_id:'BD003', found_floor:'1F', location_description:'機車停車場出口', authority_id:'A01', current_status:'waiting_disposal'},
     {item_id:'I011', name:'咖啡色皮夾', type_id:'TYPE16', colors:['咖啡色'], description:'內有悠遊卡（已登記），無現金', found_time:'2026-11-10T20:00', record_time:'2026-11-11T08:40', found_building_id:'BD301', found_floor:'1F', location_description:'社科院一樓大廳', authority_id:'A03', current_status:'claiming'},
     {item_id:'I012', name:'黑色羽絨外套', type_id:'TYPE19', colors:['黑色'], description:'L 號，帽沿有毛邊', found_time:'2026-09-25T19:00', record_time:'2026-09-26T09:00', found_building_id:'BD215', found_floor:'1F', location_description:'駐警隊門口', authority_id:'A03', current_status:'selling'},
     {item_id:'I013', name:'藍牙喇叭', type_id:'TYPE12', colors:['紅色'], description:'JBL 小型喇叭，可正常開機', found_time:'2026-08-20T14:00', record_time:'2026-08-20T15:00', found_building_id:'BD902', found_floor:'1F', location_description:'德田館 103 講台', authority_id:'A03', current_status:'sold'},
@@ -246,19 +246,19 @@ const DB = {
     {item_id:'I015', claimant_student_id:'B12901234', claimant_name:'張同學', claimant_phone_number:'0955000111', claimant_id_last4:'1234', reclaimed_time:'2026-11-05T10:00'},
   ],
   sessions: [
-    {session_id:'S001', authority_id:'A01', title:'總圖 11 月雨具與 3C 拍賣', start_time:'2026-11-15T20:00', end_time:'2026-11-22T20:00'},
-    {session_id:'S002', authority_id:'A01', title:'總圖冬季衣物拍賣', start_time:'2026-11-25T20:00', end_time:'2026-12-02T20:00'},
-    {session_id:'S003', authority_id:'A03', title:'駐警隊 11 月初拍賣', start_time:'2026-11-01T20:00', end_time:'2026-11-08T20:00'},
-    {session_id:'S004', authority_id:'A03', title:'駐警隊外套專場', start_time:'2026-11-16T12:00', end_time:'2026-11-23T12:00'},
+    {session_id:'S001', authority_id:'A01', start_time:'2026-11-15T20:00', end_time:'2026-11-22T20:00'},
+    {session_id:'S002', authority_id:'A01', start_time:'2026-11-25T20:00', end_time:'2026-12-02T20:00'},
+    {session_id:'S003', authority_id:'A03', start_time:'2026-11-01T20:00', end_time:'2026-11-08T20:00'},
+    {session_id:'S004', authority_id:'A03', start_time:'2026-11-16T12:00', end_time:'2026-11-23T12:00'},
   ],
   sellingItems: [
-    {item_id:'I005', session_id:'S001', selling_name:'黑色木柄長傘', photo_url:'', price:50},
-    {item_id:'I006', session_id:'S001', selling_name:'象印 360ml 保溫瓶', photo_url:'', price:150},
-    {item_id:'I007', session_id:'S001', selling_name:'Type-C 有線耳機', photo_url:'', price:80},
-    {item_id:'I008', session_id:'S002', selling_name:'灰色連帽外套（M）', photo_url:'', price:200},
-    {item_id:'I012', session_id:'S004', selling_name:'黑色羽絨外套（L）', photo_url:'', price:350},
-    {item_id:'I013', session_id:'S003', selling_name:'JBL 藍牙小喇叭', photo_url:'', price:400},
-    {item_id:'I014', session_id:'S003', selling_name:'透明直傘', photo_url:'', price:30},
+    {item_id:'I005', session_id:'S001', selling_name:'黑色木柄長傘', photo_url:null, price:50},
+    {item_id:'I006', session_id:'S001', selling_name:'象印 360ml 保溫瓶', photo_url:null, price:150},
+    {item_id:'I007', session_id:'S001', selling_name:'Type-C 有線耳機', photo_url:null, price:80},
+    {item_id:'I008', session_id:'S002', selling_name:'灰色連帽外套（M）', photo_url:null, price:200},
+    {item_id:'I012', session_id:'S004', selling_name:'黑色羽絨外套（L）', photo_url:null, price:350},
+    {item_id:'I013', session_id:'S003', selling_name:'JBL 藍牙小喇叭', photo_url:null, price:400},
+    {item_id:'I014', session_id:'S003', selling_name:'透明直傘', photo_url:null, price:30},
   ],
   sales: [
     {sale_id:'SA001', item_id:'I006', session_id:'S001', buyer_user_id:'U001', order_time:'2026-11-15T20:01', pickup_time:null, status:'pending_payment'},
@@ -267,32 +267,35 @@ const DB = {
     {sale_id:'SA004', item_id:'I014', session_id:'S003', buyer_user_id:'U003', order_time:'2026-11-02T09:00', pickup_time:null, status:'expired'},
   ],
   tracks: [
-    {track_id:'TR001', user_id:'U001', type_id:'TYPE18', created_at:'2026-11-10T09:00', expires_at:'2026-12-11T00:00', status:'active', buildings:['BD014','BD005'], keywords:['摺疊'], colors:['藍色']},
-    {track_id:'TR002', user_id:'U001', type_id:null, created_at:'2026-11-01T09:00', expires_at:'2026-11-16T00:00', status:'expired', buildings:[], keywords:['學生證'], colors:[]},
-    {track_id:'TR003', user_id:'U001', type_id:'TYPE12', created_at:'2026-11-12T09:00', expires_at:'2026-12-13T00:00', status:'paused', buildings:['BD702'], keywords:['AirPods','耳機'], colors:['白色']},
+    {track_id:'TR001', user_id:'U001', types:['TYPE18'], created_at:'2026-11-10T09:00', expires_at:'2026-12-11T00:00', status:'active', buildings:['BD014','BD005'], keywords:['摺疊'], colors:['藍色']},
+    {track_id:'TR002', user_id:'U001', types:[], created_at:'2026-11-01T09:00', expires_at:'2026-11-16T00:00', status:'expired', buildings:[], keywords:['學生證'], colors:[]},
+    {track_id:'TR003', user_id:'U001', types:['TYPE12'], created_at:'2026-11-12T09:00', expires_at:'2026-12-13T00:00', status:'paused', buildings:['BD702'], keywords:['AirPods','耳機'], colors:['白色']},
   ],
   notifications: [
     {notification_id:'N001', track_id:'TR001', item_id:'I002', notify_date:'2026-11-15T18:00'},
   ],
 };
 
-/* 首頁公告（非資料庫資料，為網站靜態內容；依日期新到舊顯示） */
+/* 處室清單：Authority 帳號名稱只能是處室（取自 data/db_csv/01_users.csv 中 role=authority 的 user_name） */
+const OFFICES = ['三號館管理室','二號館管理室','五號館管理室','保健中心管理室','共同教學館管理室','動科系管理室','化學工程館管理室','化學館管理室','博雅教學館管理室','四號館管理室','圖資館管理室','土木工程館管理室','地理館管理室','地質館管理室','外教中心管理室','大氣館管理室','大門警衛室','學務處生活輔導組','學務處課外活動指導組','學生職業生涯發展中心','工學院綜合大樓管理室','工海系館管理室','德田館管理室','心理北館管理室','應用力學館管理室','數學館管理室','文學院管理室','新月台訪客中心','新生南路地下停車場管理中心','新生教學館管理室','昆蟲館管理室','普通教學館管理室','森林館管理室','機械系館管理室','物理系凝態館管理室','獸醫系館管理室','生化科學研究所辦公室','生命科學館管理室','社會與社工館管理室','社科圖服務台','社科院管理室','第一學生活動中心（活大）管理室','第二學生活動中心（二活）管理室','管理學院一號館（管一）管理室','管理學院二號館（管二）管理室','綜合教學館管理室','綜合體育館（新體）管理室','總圖一樓服務台','總圖行政組','舊體育館管理室','行政大樓管理室','視聽教育館服務台','計算機及資訊網路中心（計中）管理室','辛亥路地下停車場管理中心','農機館管理室','農藝館管理室','電機一館管理室','霖澤館管理室','駐警隊'];
+
+/* 首頁公告（非資料庫資料，為網站靜態內容；依日期新到舊顯示）。「提醒」「系統」兩則暫不顯示，需要時取消註解即可 */
 const ANNOUNCEMENTS = [
   {date:'2026-11-16', tag:'拍賣', title:'駐警隊外套專場開跑', body:'即日起至 11/23 12:00，羽絨外套、大衣等逾期未領衣物開放購買。', href:'#/session/S004'},
   {date:'2026-11-15', tag:'拍賣', title:'總圖 11 月雨具與 3C 拍賣進行中', body:'雨傘、保溫瓶、耳機等物品拍賣至 11/22 20:00，售出後請於期限內完成付款取貨。', href:'#/session/S001'},
-  {date:'2026-11-10', tag:'提醒', title:'領取失物請攜帶身分證明', body:'至保管單位領取時，請出示學生證或身分證件，並說明物品特徵以利核對。'},
-  {date:'2026-11-03', tag:'系統', title:'「物品追蹤」功能上線', body:'登入後可設定類別、地點、顏色與關鍵字，有符合的拾獲物登記時會主動通知你。', href:'#/m/tracks'},
+  // {date:'2026-11-10', tag:'提醒', title:'領取失物請攜帶身分證明', body:'至保管單位領取時，請出示學生證或身分證件，並說明物品特徵以利核對。'},
+  // {date:'2026-11-03', tag:'系統', title:'「物品追蹤」功能上線', body:'登入後可設定類別、地點、顏色與關鍵字，有符合的拾獲物登記時會主動通知你。', href:'#/m/tracks'},
 ];
 
 /* 依目前狀態產生狀態歷程（ITEM_STATUS） */
 const CHAIN = {
   claiming:['claiming'], reclaimed:['claiming','reclaimed'],
-  overdue_pending:['claiming','overdue_pending'], waiting_discard:['claiming','waiting_discard'],
+  overdue_pending:['claiming','overdue_pending'], waiting_disposal:['claiming','waiting_disposal'],
   pending_sale:['claiming','overdue_pending','pending_sale'],
   selling:['claiming','overdue_pending','pending_sale','selling'],
   pending_payment:['claiming','overdue_pending','pending_sale','selling','pending_payment'],
   sold:['claiming','overdue_pending','pending_sale','selling','pending_payment','sold'],
-  discarded:['claiming','waiting_discard','discarded'],
+  disposed:['claiming','waiting_disposal','disposed'],
 };
 DB.items.forEach(it=>{
   const chain = CHAIN[it.current_status];

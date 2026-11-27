@@ -3,11 +3,11 @@
    ===================================================================== */
 /* ---------------- Lookups & labels ---------------- */
 const STATUS = {
-  claiming:'招領中', reclaimed:'已領回', overdue_pending:'逾期待處理', waiting_discard:'待丟棄',
-  pending_sale:'待販售', selling:'販售中', pending_payment:'待付款', sold:'已售出', discarded:'已丟棄',
+  claiming:'招領中', reclaimed:'已領回', overdue_pending:'逾期待處理', waiting_disposal:'待丟棄',
+  pending_sale:'待販售', selling:'販售中', pending_payment:'待付款', sold:'已售出', disposed:'已丟棄',
 };
 const SALE_STATUS = {pending_payment:'待付款', completed:'已完成', expired:'已逾期', cancelled:'已取消'};
-const TRACK_STATUS = {active:'有效', paused:'暫停', expired:'已到期'};
+const TRACK_STATUS = {active:'有效', paused:'暫停', expired:'已到期', found:'已找到'};
 /* 顏色選項：與 data/db_csv/19_color.csv（color 資料表）一致、依 color_id 排序；串接 API 後改由 GET /api/colors 取得名稱。
    值為色票（swatch）的 CSS background，圖案類（條紋、格紋…）用漸層表示 */
 const COLORS = {
@@ -38,14 +38,45 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;'
 const pad = n => String(n).padStart(2,'0');
 const fmt = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const fmtD = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`; };
-const tag = s => `<span class="tag${['reclaimed','sold','discarded','cancelled','expired'].includes(s)?' dim':''}">${STATUS[s]||SALE_STATUS[s]||TRACK_STATUS[s]||s}</span>`;
+const tag = s => `<span class="tag${['reclaimed','sold','disposed','cancelled','expired'].includes(s)?' dim':''}">${STATUS[s]||SALE_STATUS[s]||TRACK_STATUS[s]||s}</span>`;
 const swatch = c => `<span class="swatch" style="background:${COLORS[c]||'#ccc'}"></span>`;
 const colorChips = cs => cs.map(c=>`<span class="chip">${swatch(c)}${esc(c)}</span>`).join(' ');
 /* 顏色複選框（登記拾獲物、建立追蹤共用） */
+/* 顏色多選下拉（首頁、拾獲物清單的篩選）：網址參數以逗號分隔，例如 color=黑色,白色；串接 API 時轉成重複的 color= 參數 */
+const MULTI_KEYS = ['color'];
+const qList = v => String(v||'').split(',').filter(Boolean);
+const mselLabel = (sel, all) => sel.length ? sel.join('、') : all;
+const colorMulti = (sel=[]) => `<details class="msel" data-all="全部顏色">
+  <summary><span class="msel-val">${esc(mselLabel(sel,'全部顏色'))}</span></summary>
+  <div class="msel-pop">${colorChecks('color', sel)}<div class="msel-foot"><button type="button" class="btn sm" data-msel-clear>清除</button><button type="button" class="btn sm primary" data-msel-done>完成</button></div></div>
+</details>`;
+function bindMsel(root){
+  root.querySelectorAll('.msel').forEach(d=>{
+    const sync = () => { const sel = [...d.querySelectorAll('input:checked')].map(i=>i.value);
+      d.querySelector('.msel-val').textContent = mselLabel(sel, d.dataset.all); d.classList.toggle('has', sel.length>0); };
+    d.addEventListener('change', sync);
+    d.querySelector('[data-msel-clear]').onclick = () => { d.querySelectorAll('input').forEach(i=>i.checked=false); sync(); d.dispatchEvent(new Event('change',{bubbles:true})); };
+    d.querySelector('[data-msel-done]').onclick = () => d.open = false;
+    sync();
+  });
+}
+document.addEventListener('click', e=>{ document.querySelectorAll('.msel[open]').forEach(d=>{ if(!d.contains(e.target)) d.open=false; }); });
+/* 篩選表單 → 網址參數（多選欄位以逗號合併） */
+function formQuery(form){
+  const p = new URLSearchParams(), fd = new FormData(form);
+  for(const k of new Set(fd.keys())){
+    const v = MULTI_KEYS.includes(k) ? fd.getAll(k).join(',') : String(fd.get(k)).trim();
+    if(v) p.set(k, v);
+  }
+  return p.toString();
+}
 const colorChecks = (name, sel=[]) => `<div class="checks">${Object.keys(COLORS).map(c=>`<label><input type="checkbox" name="${name}" value="${c}"${sel.includes(c)?' checked':''}>${swatch(c)}${c}</label>`).join('')}</div>`;
 const nextId = (arr, key, prefix, w=3) => prefix + String(Math.max(0,...arr.map(x=>+String(x[key]).replace(/\D/g,'')))+1).padStart(w,'0');
-const sessPhase = s => NOW < D(s.start_time) ? 'upcoming' : NOW > D(s.end_time) ? 'ended' : 'live';
-const PHASE = {upcoming:'尚未開始', live:'進行中', ended:'已結束'};
+const sessPhase = s => NOW < D(s.start_time) ? 'upcoming' : NOW > D(s.end_time) ? 'ended' : 'ongoing';
+const PHASE = {upcoming:'尚未開始', ongoing:'進行中', ended:'已結束'};
+/* 場次名稱：API／DB 沒有 title，以「保管單位＋開始日期」顯示，例如「總圖一樓服務台 11/15 場」 */
+const sessDate = s => { const d = D(s.start_time); return `${d.getMonth()+1}/${d.getDate()} 場`; };
+const sessLabel = s => `${usr(s.authority_id).user_name} ${sessDate(s)}`;
 const payDeadline = sale => new Date(D(sale.order_time).getTime() + 7*DAY);
 const claimDeadline = it => new Date(D(it.record_time).getTime() + typ(it.type_id).max_claim_days*DAY);
 
@@ -55,17 +86,98 @@ function setStatus(it, s){
 }
 
 /* 取消預約：Member（取消）與 Authority（逾期／取消）共用 */
+/* 一件逾期物品可以同時安排在多個場次：依它仍有效的上架場次判斷販售狀態
+   （有進行中場次→selling；有尚未開始場次→pending_sale；都沒有→overdue_pending） */
+const SALE_FLOW = ['overdue_pending','pending_sale','selling'];
+function saleStatusFor(it){
+  const phases = DB.sellingItems.filter(x=>x.item_id===it.item_id && sess(x.session_id)).map(x=>sessPhase(sess(x.session_id)));
+  return phases.includes('ongoing') ? 'selling' : phases.includes('upcoming') ? 'pending_sale' : 'overdue_pending';
+}
+/* 上架、下架、刪除場次後重新判斷（已預約、已售出等狀態不動） */
+function syncSaleStatus(it){ if(SALE_FLOW.includes(it.current_status)){ const s = saleStatusFor(it); if(s!==it.current_status) setStatus(it, s); } }
 function cancelSale(s, status){
   s.status = status;
-  const it = item(s.item_id);
-  setStatus(it, sessPhase(sess(s.session_id))==='live' ? 'selling' : 'overdue_pending');
+  setStatus(item(s.item_id), saleStatusFor(item(s.item_id)));
 }
 
 
+/* ---------------- API 串接（docs/api.md 第 0 節）----------------
+   目前畫面仍使用 data.js 的假資料；串接後端時以 api() 取代直接存取 DB。
+   - 每個 request 帶 X-Session-Key（12 碼 hex，存在 sessionStorage，未登入也能串成同一個 session）
+   - 登入後帶 Authorization: Bearer <JWT>
+   - 回應一律為 { success, data, meta } 或 { success:false, message, code, errors } */
+const API_BASE = '/api';
+const SESSION_KEY = (()=>{ try {
+  let k = sessionStorage.getItem('ntu-lf-session-key');
+  if(!/^[0-9a-f]{12}$/.test(k||'')){ k = [...crypto.getRandomValues(new Uint8Array(6))].map(b=>b.toString(16).padStart(2,'0')).join(''); sessionStorage.setItem('ntu-lf-session-key', k); }
+  return k; } catch(e) { return '000000000000'; } })();
+const getToken = () => { try { return sessionStorage.getItem('ntu-lf-token'); } catch(e) { return null; } };
+class ApiError extends Error {
+  constructor(status, body){ super(body?.message || '系統忙碌中，請稍後再試'); this.status = status; this.code = body?.code || null; this.errors = body?.errors || null; }
+}
+/* query 的陣列值會展開成重複的 key（例如 type_id=TYPE01&type_id=TYPE02）；form 為 FormData 時走 multipart（上傳照片） */
+async function api(path, {method='GET', query, body, form}={}){
+  const url = new URL(API_BASE + path, location.origin);
+  if(query) Object.entries(query).forEach(([k,v])=>[].concat(v).forEach(x=>{ if(x!=='' && x!=null) url.searchParams.append(k, x); }));
+  const headers = {'X-Session-Key': SESSION_KEY}, token = getToken();
+  if(token) headers.Authorization = 'Bearer ' + token;
+  let payload;
+  if(form) payload = form;
+  else if(body !== undefined){ headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  const res = await fetch(url, {method, headers, body:payload});
+  const json = await res.json().catch(()=>null);
+  if(!res.ok || !json?.success) throw new ApiError(res.status, json);
+  return json.meta ? {data:json.data, meta:json.meta} : json.data;
+}
+/* 錯誤顯示：message 直接給使用者看；422 的 errors 顯示在欄位下方；409（狀態衝突）重新取得畫面資料；401 回登入頁 */
+function handleApiError(err, form){
+  if(err.status === 401){ toast('登入已過期，請重新登入'); setTimeout(()=>location.href = 'guest.html#/login', 800); return; }
+  if(err.errors && form) showErrors(form, Object.fromEntries(Object.entries(err.errors).map(([k,v])=>[k, [].concat(v).join('、')])));
+  toast(err.message);
+  if(err.status === 409) render();
+}
+/* 欄位驗證錯誤顯示在各欄位下方（對應 422 的 errors；欄位需有 <small class="err" data-err="欄位名">） */
+function showErrors(form, errors){
+  form.querySelectorAll('[data-err]').forEach(el=>{ const m = errors[el.dataset.err]; el.textContent = m || ''; el.closest('.field')?.classList.toggle('has-err', !!m); });
+  const first = Object.keys(errors)[0]; if(first) form.querySelector(`[name="${first}"]`)?.focus();
+  return !Object.keys(errors).length;
+}
+const normPhone = s => String(s||'').replace(/[-\s]/g,'');   /* 電話先移除 - 與空白再驗證（API 第 2 節） */
+
+/* ---------------- 分頁（offset；最多前 1000 筆，API 第 0 節「分頁」）---------------- */
+const PAGE_SIZE = 20, PAGE_CAP = 1000;
+function paginate(list, q, size=PAGE_SIZE){
+  const total = Math.min(list.length, PAGE_CAP), meta = {page:Math.max(1, parseInt(q.page)||1), page_size:size, total, total_capped:list.length > PAGE_CAP};
+  if((meta.page-1)*size >= PAGE_CAP) return {rows:[], meta, error:'只能瀏覽前 1000 筆，請增加篩選條件'};   /* 422 PAGE_LIMIT_EXCEEDED */
+  return {rows:list.slice((meta.page-1)*size, Math.min(meta.page*size, total)), meta};
+}
+const totalText = (meta, unit='件') => meta.total_capped ? `${PAGE_CAP}+ 筆，只顯示前 ${PAGE_CAP} 筆，請增加篩選條件` : `共 ${meta.total} ${unit}符合條件`;
+function pager(meta, base, q){
+  const pages = Math.max(1, Math.ceil(meta.total/meta.page_size)); if(pages <= 1) return '';
+  const link = n => { const p = new URLSearchParams(q); n > 1 ? p.set('page', n) : p.delete('page'); return base + (p.toString() ? '?'+p : ''); };
+  const nums = [...new Set([1, meta.page-1, meta.page, meta.page+1, pages])].filter(n=>n>=1 && n<=pages).sort((a,b)=>a-b);
+  let prev = 0, html = '';
+  nums.forEach(n=>{ if(n-prev > 1) html += '<span class="pg-gap">…</span>'; html += n===meta.page ? `<span class="pg-n on" aria-current="page">${n}</span>` : `<a class="pg-n" href="${link(n)}">${n}</a>`; prev = n; });
+  return `<nav class="pager" aria-label="分頁">${meta.page>1?`<a class="pg-n" href="${link(meta.page-1)}" aria-label="上一頁">‹</a>`:''}${html}${meta.page<pages?`<a class="pg-n" href="${link(meta.page+1)}" aria-label="下一頁">›</a>`:''}</nav>`;
+}
+const userStatus = u => u.status || 'active';   /* users.status：active／deleted */
+
 /* ---------------- App state ---------------- */
 /* 每個 HTML 頁面在載入 core.js 之前設定 window.APP_ROLE（guest／member／authority／admin） */
-const state = { role: window.APP_ROLE || 'guest', me:{member:'U001', authority:'A01', admin:'U900'} };
-const ROLE_HOME = {guest:'', member:'m/profile', authority:'a/dash', admin:'ad/dash'};
+/* 登入狀態（POST /api/auth/login 回傳 token 與 user）：示範環境存在 sessionStorage；串接後端後 token 改用真正的 JWT */
+const ME_KEY = 'ntu-lf-me', TOKEN_KEY = 'ntu-lf-token';
+const getLogin = () => { try { return sessionStorage.getItem(ME_KEY); } catch(e) { return null; } };
+const setLogin = u => { try { sessionStorage.setItem(ME_KEY, u.user_id); sessionStorage.setItem(TOKEN_KEY, 'demo-' + u.user_id); } catch(e) {} };
+const clearLogin = () => { try { sessionStorage.removeItem(ME_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch(e) {} };
+const ROLE_PAGE = {member:'member.html#/', authority:'authority.html#/a/items', admin:'admin.html#/ad/dash'};
+const state = { role: window.APP_ROLE || 'guest', me:{} };
+/* Member／Authority／Admin 頁面需要對應角色的登入帳號，否則回登入頁 */
+if(state.role !== 'guest'){
+  const u = DB.users.find(x=>x.user_id===getLogin());
+  if(!u || u.role!==state.role || (u.status||'active')==='deleted'){ state.redirecting = true; location.replace('guest.html#/login'); }
+  else state.me[state.role] = u.user_id;
+}
+const ROLE_HOME = {guest:'', member:'m/profile', authority:'a/items', admin:'ad/dash'};
 const ROLE_PREFIX = {m:'member', a:'authority', ad:'admin'};
 const meId = () => state.me[state.role];
 
@@ -100,12 +212,12 @@ function parseHash(){
 const go = h => { location.hash = h; };
 
 /* ---------------- 導覽列：每個角色各自的選單 ---------------- */
-const PUBLIC_NAV = [['','首頁'],['map','依地點'],['types','依類別'],['items','拾獲物清單'],['sessions','拍賣會']];
+const PUBLIC_NAV = [['','首頁'],['map','依地點搜尋'],['types','依類別搜尋'],['items','拾獲物清單'],['sessions','拍賣會']];
 const NAV = {
   guest:     PUBLIC_NAV,
   member:    [...PUBLIC_NAV, ['m/tracks','失物追蹤'], ['m/orders','我的預約']],
-  authority: [['a/dash','管理總覽'],['a/items','拾獲物'],['a/sales','交易'],['a/sessions','拍賣會'],['a/pending','待處理'],['a/discard','待丟棄']],
-  admin:     [['ad/dash','管理總覽'],['ad/users','使用者'],['ad/buildings','建築物'],['ad/types','物品類別'],['ad/rules','販售規則']],
+  authority: [['','首頁'],['a/items','拾獲物管理'],['a/sessions','拍賣會'],['a/sales','交易'],['a/discard','待丟棄']],
+  admin:     [['','首頁'],['ad/dash','管理總覽'],['ad/users','使用者管理']],
 };
 const ROLE_LABEL = {member:'Member', authority:'Authority', admin:'Admin'};
 const ROLE_TAG = {authority:'官方機構', admin:'系統管理'};
@@ -128,7 +240,7 @@ const NAV_ICON = {
   login:'<path d="M14 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-4"/><path d="M4.5 12h10M11 8.5 14.5 12 11 15.5"/>',
   logout:'<path d="M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4"/><path d="M19.5 12h-10M16 8.5l3.5 3.5-3.5 3.5"/>',
 };
-const ICON_OF = {'a/dash':'dash','ad/dash':'dash','a/items':'box','a/sales':'receipt','a/sessions':'sessions','a/pending':'clock','a/discard':'trash','ad/users':'users','ad/buildings':'building','ad/types':'types','ad/rules':'rules'};
+const ICON_OF = {'ad/dash':'dash','a/items':'box','a/sales':'receipt','a/sessions':'sessions','a/discard':'trash','ad/users':'users'};
 const navIcon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[ICON_OF[k]||k]||''}</svg>`;
 
 function renderChrome(parts){
@@ -140,18 +252,19 @@ function renderChrome(parts){
   const tag = ROLE_TAG[state.role];
   $('#role-tag').hidden = !tag; $('#role-tag').textContent = tag || '';
   if(state.role==='guest'){
-    $('#userbox').innerHTML = `<a class="login-btn ${cur==='login'?'on':''}" href="#/login">${navIcon('login')}登入</a>`;
+    $('#userbox').innerHTML = `<a class="signup-btn ${cur==='register'?'on':''}" href="#/register">註冊</a><a class="login-btn ${cur==='login'?'on':''}" href="#/login">${navIcon('login')}登入</a>`;
   } else {
     const u = usr(meId());
     const who = `<span class="uavatar">${esc(u.user_name.slice(0,1))}</span><span class="who"><b>${esc(u.user_name)}</b></span>`;
     $('#userbox').innerHTML = (state.role==='member'
         ? `<a class="user-chip ${cur==='m/profile'?'on':''}" href="#/m/profile" title="個人資料">${who}</a>`
         : `<span class="user-chip">${who}</span>`)
-      + `<a class="logout-btn" href="guest.html#/" title="登出">${navIcon('logout')}<span>登出</span></a>`;
+      + `<a class="logout-btn" href="guest.html#/" title="登出" data-logout>${navIcon('logout')}<span>登出</span></a>`;
   }
 }
 
 function render(){
+  if(state.redirecting) return;
   const {parts, q} = parseHash();
   renderChrome(parts);
   const [p0,p1,p2] = parts;
@@ -159,9 +272,9 @@ function render(){
   let html;
   switch(p0){
     case undefined:
-      if(ROLE_HOME[state.role] && state.role!=='member'){ location.replace('#/' + ROLE_HOME[state.role]); return; }   /* Authority、Admin 進站直接到管理總覽 */
       html = pageHome(); break;
     case 'login': html = state.role==='guest' ? pageLogin() : `<div class="empty">你已登入。<a href="guest.html#/">登出</a></div>`; break;
+    case 'register': html = state.role==='guest' ? pageRegister() : `<div class="empty">你已登入。<a href="guest.html#/">登出</a></div>`; break;
     case 'map': html = pageMap(); break;
     case 'types': html = pageTypes(); break;
     case 'items': html = pageItems(q); break;
@@ -169,8 +282,8 @@ function render(){
     case 'sessions': html = pageSessions(); break;
     case 'session': html = p2 ? pageListing(p1, p2) : pageSession(p1); break;
     case 'm': html = guard('member', ()=>({profile:mProfile, tracks:mTracks, orders:()=>mOrders(q)}[p1]||mProfile)()); break;
-    case 'a': html = guard('authority', ()=>p1==='session' ? aSession(p2) : ({dash:aDash, items:()=>aItems(q), sales:()=>aSales(q), sessions:aSessions, pending:aPending, discard:aDiscard}[p1]||aDash)()); break;
-    case 'ad': html = guard('admin', ()=>({dash:adDash, users:()=>adUsers(q), buildings:adBuildings, types:adTypes, rules:adRules}[p1]||adDash)()); break;
+    case 'a': html = guard('authority', ()=>p1==='session' ? aSession(p2) : p1==='item' ? aItem(p2) : ({items:()=>aItems(q), sales:()=>aSales(q), sessions:aSessions, discard:aDiscard}[p1]||(()=>aItems(q)))()); break;
+    case 'ad': html = guard('admin', ()=>({dash:()=>adDash(q), users:()=>adUsers(q)}[p1]||(()=>adDash(q)))()); break;
     default: html = `<div class="empty">找不到這個頁面。<a href="#/">回首頁</a></div>`;
   }
   $('#app').innerHTML = html;
@@ -192,6 +305,17 @@ function loginWall(role){
 /* ---------------- 右下角浮動說明：聲明＋附檔 ---------------- */
 const HELP_DOC = {title:'國立臺灣大學校園遺失物處理要點', note:'106.05.16 行政會議修正', href:'assets/docs/ntu-lost-item-rules.pdf'};
 const NTU_UNITS_URL = 'https://www.ntu.edu.tw/administration/administration.html';
+/* FAQ：點問題展開答案 */
+const HELP_FAQ = [
+  ['東西不見了，要去哪裡找？', '在首頁輸入名稱或特徵，或從「依地點搜尋」「依類別搜尋」「拾獲物清單」用類別、顏色、日期篩選，查看各保管單位登記的拾獲物。'],
+  ['清單上找不到我的東西怎麼辦？', '可能還沒有人撿到或登記。登入後建立「失物追蹤」，之後有符合條件的拾獲物登記時，系統會寄信通知你。'],
+  ['找到了，要怎麼領回？', '在物品頁確認保管單位，攜帶學生證或身分證件前往，並說明物品特徵（顏色、品牌、內容物等）以便核對。'],
+  ['撿到別人的東西該怎麼辦？', '拾獲物品後，請送交就近的行政單位，由管理人員統一保管並於本平台登記，方便失主查詢相關資訊及前往認領。為保障物品安全與個人隱私，請勿自行留存拾獲物品，或於網路上公開他人的證件及個人資料。'],
+  ['什麼是拍賣會？', '超過招領期限的部分物品會在拍賣會以固定價格上架。登入後於開賣時間內預約，並在 7 天內至保管單位付款取貨。'],
+  ['一定要註冊才能使用嗎？', '查詢拾獲物不需要登入；建立失物追蹤與預約拍賣品需要註冊一般會員帳號。'],
+];
+const HELP_GUIDE = () => `<div class="faq">${HELP_FAQ.map(([q,a],i)=>`<details class="faq-item"${i===0?' open':''}>
+  <summary><span class="faq-q" aria-hidden="true">Q</span><span>${q}</span></summary><p>${a}</p></details>`).join('')}</div>`;
 const HELP_NOTICE = () => `
   <section>
     <p>本平台彙整臺大校內各保管單位公告之拾獲物資訊，供師生查詢與認領參考。拾獲物之保管、認領及逾期處置，均依《${HELP_DOC.title}》及各保管單位規定辦理，實際狀況以保管單位為準。</p>
@@ -212,24 +336,38 @@ function mountHelp(){
   const root = document.createElement('div');
   root.className = 'help-fab';
   root.innerHTML = `
-    <div class="help-panel" id="help-panel" role="dialog" aria-labelledby="help-title" hidden>
+    <div class="help-panel" id="help-panel" role="dialog" aria-label="FAQ 與聲明" hidden>
       <div class="help-head">
-        <h3 id="help-title">聲明</h3>
+        <div class="help-tabs" role="tablist" aria-label="說明">
+          <button type="button" role="tab" data-tab="guide" aria-selected="true">FAQ</button>
+          <button type="button" role="tab" data-tab="notice" aria-selected="false">聲明</button>
+        </div>
         <button type="button" class="help-x" aria-label="關閉" data-help-close>×</button>
       </div>
-      <div class="help-body">${HELP_NOTICE()}</div>
+      <div class="help-body" role="tabpanel"></div>
     </div>
-    <button type="button" class="help-btn" aria-controls="help-panel" aria-expanded="false" title="聲明">
-      <img src="assets/help-bulb.png" alt="聲明">
+    <button type="button" class="help-btn" aria-controls="help-panel" aria-expanded="false" title="FAQ 與聲明">
+      <img src="assets/help-bulb.png" alt="FAQ 與聲明">
     </button>`;
   document.body.appendChild(root);
-  const panel = root.querySelector('.help-panel'), btn = root.querySelector('.help-btn');
+  const panel = root.querySelector('.help-panel'), btn = root.querySelector('.help-btn'), body = root.querySelector('.help-body');
+  const show = tab => {
+    root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected', b.dataset.tab===tab));
+    body.innerHTML = tab==='notice' ? HELP_NOTICE() : HELP_GUIDE(); body.scrollTop = 0;
+  };
+  show('guide');
   const toggle = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', open); root.classList.toggle('open', open); };
   btn.onclick = () => toggle(panel.hidden);
-  root.addEventListener('click', e=>{ if(e.target.closest('[data-help-close]')) toggle(false); });
+  root.addEventListener('click', e=>{
+    const t = e.target.closest('[data-tab]'); if(t) show(t.dataset.tab);
+    if(e.target.closest('[data-help-close]')) toggle(false);
+  });
   document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !panel.hidden){ toggle(false); btn.focus(); } });
   document.addEventListener('click', e=>{ if(!panel.hidden && !root.contains(e.target)) toggle(false); });
 }
+
+/* 登出（POST /api/auth/logout）：清除登入狀態 */
+document.addEventListener('click', e=>{ if(e.target.closest('[data-logout]')) clearLogin(); });
 
 /* 所有腳本載入後再啟動 */
 window.addEventListener('DOMContentLoaded', render);
