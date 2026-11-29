@@ -186,7 +186,7 @@ function aSales(q){
       return `<tr><td>${s.sale_id}</td><td>${esc(x.selling_name)}</td><td>${esc(sessLabel(sess(s.session_id)))}</td>
       <td>${esc(b.user_name)}<div class="muted small">${esc(b.phone_number||'')}</div></td><td>NT$ ${x.price}</td><td>${fmt(s.order_time)}</td>
       <td>${s.status==='pending_payment'?fmt(payDeadline(s)):'—'}</td><td>${fmt(s.pickup_time)}</td>
-      <td class="row" style="flex-wrap:nowrap">${s.status==='pending_payment'?`<button class="btn sm primary" data-pay="${s.sale_id}">確認付款</button><button class="btn sm danger" data-acancel="${s.sale_id}">取消</button>`:''}
+      <td class="row" style="flex-wrap:nowrap">${s.status==='pending_payment'?`<button class="btn sm primary" data-pay="${s.sale_id}">確認付款</button>`:''}
         ${s.status==='completed'&&!s.pickup_time?`<button class="btn sm" data-pickup="${s.sale_id}">記錄取貨</button>`:''}</td></tr>`;}).join('') || '<tr><td colspan="9" class="muted">沒有資料</td></tr>'}</tbody>
   </table></div>`;
 }
@@ -195,7 +195,6 @@ bind['a/sales'] = () => {
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go('#/a/sales?tab='+b.dataset.tab));
   document.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>modal('確認付款', '<p>確認已收到款項？交易將標記為「已完成」、物品更新為「已售出」。</p>', ()=>{ const s=S(b.dataset.pay); s.status='completed'; setStatus(item(s.item_id),'sold'); toast('交易完成'); }));
   document.querySelectorAll('[data-pickup]').forEach(b=>b.onclick=()=>{ S(b.dataset.pickup).pickup_time = tick().toISOString(); render(); toast('已記錄取貨時間'); });
-  document.querySelectorAll('[data-acancel]').forEach(b=>b.onclick=()=>modal('取消交易', '<p>確定取消此筆預約？</p>', ()=>{ cancelSale(S(b.dataset.acancel),'cancelled'); toast('已取消'); }));
 };
 
 /* 拍賣會：場次清單＋逾期物品（GET /api/authority/overdue?list=sellable，含已安排場次的物品） */

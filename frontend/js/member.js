@@ -10,14 +10,7 @@ function mProfile(){
   const reclaimedCnt = mine.length;
   return `
   <div class="page-head"><div><h2>Profile</h2></div></div>
-  <div class="card row" style="gap:28px;align-items:center;padding:26px">
-    <div class="avatar">${esc(u.user_name[0])}</div>
-    <div style="flex:1;min-width:240px">
-      <h2 style="margin-bottom:14px">${esc(u.user_name)}</h2>
-      <dl class="kv"><dt>電子郵件</dt><dd>${esc(u.email)}</dd><dt>電話號碼</dt><dd>${esc(u.phone_number)}</dd></dl>
-    </div>
-    <div class="profile-actions"><button class="btn" id="edit-profile">編輯資料</button><button class="btn" id="change-pw">修改密碼</button><button class="btn danger" id="delete-account">刪除帳號</button></div>
-  </div>
+  ${profileCard(u)}
   <div class="grid stat-row" style="margin-top:16px">
     <a class="stat" href="#/m/tracks" style="text-decoration:none"><div class="l">追蹤中</div><div class="n">${tracks.filter(t=>t.status==='active').length}</div></a>
     <a class="stat" href="#/m/orders" style="text-decoration:none"><div class="l">待付款預約</div><div class="n">${sales.filter(s=>s.status==='pending_payment').length}</div></a>
@@ -29,46 +22,12 @@ function mProfile(){
     <tbody>${mine.map(r=>{ const it = item(r.item_id); return `<tr data-href="#/item/${it.item_id}">
       <td><a href="#/item/${it.item_id}"><b>${ico(typ(it.type_id))} ${esc(it.name)}</b></a></td>
       <td>${esc(bld(it.found_building_id).name)} ${esc(it.found_floor||'')}</td>
-      <td>${esc(usr(it.authority_id).user_name)}</td><td>${fmt(r.reclaimed_time)}</td></tr>`; }).join('')}</tbody></table></div>`
+      <td>${authLink(it.authority_id)}</td><td>${fmt(r.reclaimed_time)}</td></tr>`; }).join('')}</tbody></table></div>`
   : `<div class="empty">沒有找回紀錄</div>`}`;
 }
 bind['m/profile'] = () => {
   document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a')) go(tr.dataset.href); });
-  /* 刪除帳號（DELETE /api/me）：soft delete，users.status = deleted，之後拒絕登入 */
-  $('#delete-account').onclick = () => { const u = usr(meId());
-    modal('刪除帳號', `<p>確定要刪除「${esc(u.user_name)}」的帳號嗎？刪除後將無法再登入。</p>
-      <label class="field">請輸入「刪除」以確認<input name="confirm" required autocomplete="off"></label>`, fd=>{
-      if(fd.confirm.trim() !== '刪除'){ toast('請輸入「刪除」以確認'); return false; }
-      u.status = 'deleted'; saveDB(); location.href = 'guest.html#/';
-      return false;
-    }, '刪除帳號');
-  };
-  /* 修改密碼（PUT /api/me/password：old_passwd、new_passwd） */
-  $('#change-pw').onclick = () => { const u = usr(meId());
-    modal('修改密碼', `<div class="form-grid pw-grid">
-      <label class="field">目前密碼<input type="password" name="old_passwd" required autocomplete="current-password"><small class="err" data-err="old_passwd"></small></label>
-      <label class="field">新密碼<input type="password" name="new_passwd" required autocomplete="new-password"><small class="hint">至少 8 個字元，且不可與目前密碼相同</small><small class="err" data-err="new_passwd"></small></label>
-      <label class="field">確認新密碼<input type="password" name="new_passwd2" required autocomplete="new-password"><small class="err" data-err="new_passwd2"></small></label></div>`, (fd, f)=>{
-      const err = {};
-      if(u.passwd && fd.old_passwd !== u.passwd) err.old_passwd = '目前密碼不正確';
-      if(fd.new_passwd.length < 8) err.new_passwd = '新密碼至少 8 個字元';
-      else if(fd.new_passwd === fd.old_passwd) err.new_passwd = '新密碼不可與目前密碼相同';
-      if(fd.new_passwd2 !== fd.new_passwd) err.new_passwd2 = '兩次輸入的新密碼不一致';
-      if(!showErrors(f, err)) return false;
-      u.passwd = fd.new_passwd; toast('密碼已更新');
-    }, '更新密碼');
-  };
-  $('#edit-profile').onclick = () => { const u = usr(meId());
-    modal('編輯個人資料', `<div class="form-grid">
-      <label class="field">使用者名稱<input name="user_name" value="${esc(u.user_name)}" required maxlength="20"></label>
-      <label class="field">電話號碼<input name="phone_number" value="${esc(u.phone_number)}" required></label>
-      <label class="field">電子郵件<input type="email" name="email" value="${esc(u.email)}" required></label></div>`, fd=>{
-      const phone = normPhone(fd.phone_number);
-      if(!/^[0-9]+$/.test(phone)){ toast('電話號碼只能包含數字'); return false; }
-      if(DB.users.some(x=>x!==u && (x.email===fd.email || x.phone_number===phone))){ toast('電話或 Email 已被使用'); return false; }
-      Object.assign(u,{user_name:fd.user_name, phone_number:phone, email:fd.email}); toast('已更新');
-    }, '儲存');
-  };
+  bindProfile();
 };
 
 function trackMatches(t, it){
@@ -164,7 +123,7 @@ function mOrders(q){
         <div class="row"><b class="ord-name">${esc(x.selling_name)}</b>${tag(s.status)}</div>
         <dl class="ord-kv">
           <dt>販售場次</dt><dd>${esc(sessLabel(ss))}</dd>
-          <dt>付款取貨</dt><dd>${esc(usr(ss.authority_id).user_name)}</dd>
+          <dt>付款取貨</dt><dd>${authLink(ss.authority_id)}</dd>
           <dt>下單時間</dt><dd>${fmt(s.order_time)}</dd>
           ${s.status==='pending_payment'?`<dt>付款期限</dt><dd><b>${fmt(dl)}</b><span class="ord-left">剩 ${left} 天</span></dd>`:''}
           ${s.pickup_time?`<dt>取貨時間</dt><dd>${fmt(s.pickup_time)}</dd>`:''}

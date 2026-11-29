@@ -335,11 +335,42 @@ function pageItem(id){
       <dt>拾獲建築物</dt><dd>${esc(bld(it.found_building_id).name)}</dd>
       <dt>拾獲樓層</dt><dd>${esc(it.found_floor||'—')}</dd>
       <dt>拾獲位置描述</dt><dd>${esc(it.location_description||'—')}</dd>
-      <dt>保管單位</dt><dd>${esc(usr(it.authority_id).user_name)}</dd>
+      <dt>保管單位</dt><dd>${authLink(it.authority_id)}</dd>
       <dt>目前狀態</dt><dd>${tag(it.current_status)}</dd>
     </dl>
   </div>`;
 }
+
+/* 保管單位詳情（GET /api/authorities/{authority_id} → Authority：名稱、所在建築物、聯絡方式）
+   下方列出該單位進行中與即將開始的拍賣會（GET /api/sessions?authority_id=） */
+function pageAuthority(aid){
+  const u = DB.users.find(x=>x.user_id===aid && x.role==='authority');
+  if(!u) return `<div class="empty">找不到這個保管單位。<a href="#/">回首頁</a></div>`;
+  const b = authBld(aid);
+  const order = {ongoing:0, upcoming:1};
+  const ss = DB.sessions.filter(s=>s.authority_id===aid && sessPhase(s)!=='ended')
+    .sort((x,y)=>order[sessPhase(x)]-order[sessPhase(y)] || D(x.start_time)-D(y.start_time));
+  return `
+  <div class="page-head"><div><h2>${esc(u.user_name)}</h2><p>保管單位</p></div></div>
+  <div class="card auth-card">
+    <dl class="kv">
+      <dt>所在建築物</dt><dd>${esc(b.name||'—')}${b.department?`<div class="muted small">${esc(b.department)}</div>`:''}</dd>
+      <dt>電子郵件</dt><dd><a href="mailto:${esc(u.email)}">${esc(u.email)}</a></dd>
+      <dt>電話</dt><dd><a href="tel:${esc(u.phone_number)}">${esc(u.phone_number)}</a></dd>
+    </dl>
+    <p class="muted small auth-note">領回物品或拍賣付款取貨，請先以電話或電子郵件與保管單位確認服務時間。</p>
+  </div>
+  <h3 class="sec-title">拍賣會</h3>
+  ${ss.length ? `<div class="table-wrap"><table class="item-table">
+    <thead><tr><th>場次</th><th>開放時間</th><th>商品數</th><th>狀態</th></tr></thead>
+    <tbody>${ss.map(s=>{ const ph = sessPhase(s); return `<tr data-href="#/session/${s.session_id}">
+      <td><a href="#/session/${s.session_id}"><b>${esc(sessDate(s))}</b></a><div class="muted small">${esc(s.session_id)}</div></td>
+      <td>${fmt(s.start_time)}<div class="muted small">至 ${fmt(s.end_time)}</div></td>
+      <td>${DB.sellingItems.filter(x=>x.session_id===s.session_id).length} 件</td>
+      <td><span class="tag ${ph==='ongoing'?'':'tag-soon'}">${PHASE[ph]}</span></td></tr>`; }).join('')}</tbody></table></div>`
+  : '<div class="empty">目前沒有進行中或即將開始的拍賣會。</div>'}`;
+}
+bind.authority = () => document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a')) go(tr.dataset.href); });
 
 function pageSessions(){
   /* 只顯示進行中與尚未開始的場次（已結束不列出）；進行中在前，同組依開始時間排序 */
@@ -354,7 +385,7 @@ function pageSessions(){
     <tbody>${list.map(s=>{ const ph = sessPhase(s), n = DB.sellingItems.filter(x=>x.session_id===s.session_id).length;
       return `<tr data-href="#/session/${s.session_id}" class="${ph==='ongoing'?'sess-live':''}">
       <td><a href="#/session/${s.session_id}"><b>${esc(sessDate(s))}</b></a><div class="muted small">${esc(s.session_id)}</div></td>
-      <td>${esc(usr(s.authority_id).user_name)}<div class="muted small">${esc(authBld(s.authority_id).name)}</div></td>
+      <td>${authLink(s.authority_id)}<div class="muted small">${esc(authBld(s.authority_id).name)}</div></td>
       <td>${fmt(s.start_time)}<div class="muted small">至 ${fmt(s.end_time)}</div></td>
       <td>${n} 件</td>
       <td>${ph==='ongoing' ? `<div class="live-cell"><span class="live-badge"><span class="sb-pulse" aria-hidden="true"></span>進行中</span><a class="live-cta" href="#/session/${s.session_id}"><span class="lc-time">剩 ${timeLeft(s.end_time)}</span><span class="lc-go">去逛逛 →</span></a></div>` : `<span class="tag tag-soon">${PHASE[ph]}</span>`}</td>
@@ -442,7 +473,7 @@ function pageListing(sid, iid){
         <h3 style="margin-bottom:12px">商品資訊</h3>
         <dl class="kv">
           <dt>販售場次</dt><dd><a class="sess-btn" href="#/session/${sid}">${esc(sessLabel(s))} →</a></dd>
-          <dt>付款取貨</dt><dd>${esc(a.user_name)}（${esc(ab.name)}）</dd>
+          <dt>付款取貨</dt><dd>${authLink(s.authority_id)}（${esc(ab.name)}）</dd>
           <dt>類別</dt><dd>${esc(t.name)}</dd>
           <dt>顏色</dt><dd>${colorChips(it.colors)}</dd>
           <dt>外觀描述</dt><dd>${esc(it.description||'—')}</dd>
@@ -523,9 +554,68 @@ bind.register = () => {
     if(d.passwd.length < 8) err.passwd = '密碼至少 8 個字元';
     if(d.passwd2 !== d.passwd) err.passwd2 = '兩次輸入的密碼不一致';
     if(!showErrors(f, err)) return;
-    const id = nextId(DB.users.filter(u=>u.user_id.startsWith('U')), 'user_id', 'U');
+    const id = nextId(DB.users.filter(u=>u.role==='member'), 'user_id', 'USER', 4);
     DB.users.push({user_id:id, user_name:d.user_name.trim(), phone_number:phone, email:d.email.trim(), role:'member', passwd:d.passwd});
     setLogin(usr(id)); saveDB();
     location.href = 'member.html#/m/profile';
   };
 };
+
+/* ---------------- 個人資料（GET／PUT /api/me、PUT /api/me/password）：Member、Authority、Admin 共用 ---------------- */
+function profileCard(u, extra=''){
+  return `<div class="card row" style="gap:28px;align-items:center;padding:26px">
+    <div class="avatar">${esc(u.user_name[0])}</div>
+    <div style="flex:1;min-width:240px">
+      <h2 style="margin-bottom:14px">${esc(u.user_name)}</h2>
+      <dl class="kv"><dt>電子郵件</dt><dd>${esc(u.email)}</dd><dt>電話號碼</dt><dd>${esc(u.phone_number)}</dd>
+        ${u.role==='authority' ? `<dt>所屬建築物</dt><dd>${esc(authBld(u.user_id).name)}</dd>` : ''}</dl>
+    </div>
+    <div class="profile-actions"><button class="btn" id="edit-profile">編輯資料</button><button class="btn" id="change-pw">修改密碼</button>${u.role==='member'?'<button class="btn danger" id="delete-account">刪除帳號</button>':''}${extra}</div>
+  </div>`;
+}
+/* Authority、Admin 的個人資料頁 */
+const pageMyProfile = () => `<div class="page-head"><div><h2>Profile</h2></div></div>${profileCard(usr(meId()))}`;
+function bindProfile(){
+  /* 刪除帳號（DELETE /api/me）：只有 Member 可以，soft delete（users.status = deleted），之後拒絕登入。
+     Authority、Admin 不能自行刪除；Authority 帳號由 Admin 停用（API 第 2 節） */
+  $('#delete-account') && ($('#delete-account').onclick = () => { const u = usr(meId());
+    if(u.role!=='member') return handleApiError(new ApiError(403, {message:'只有一般會員可以自行刪除帳號', code:'FORBIDDEN'}));
+    modal('刪除帳號', `<p>確定要刪除「${esc(u.user_name)}」的帳號嗎？刪除後將無法再登入。追蹤與預約紀錄會保留供保管單位查詢。</p>
+      <label class="field">請輸入「刪除」以確認<input name="confirm" required autocomplete="off"></label>`, fd=>{
+      if(fd.confirm.trim() !== '刪除'){ toast('請輸入「刪除」以確認'); return false; }
+      u.status = 'deleted'; clearLogin(); saveDB(); location.href = 'guest.html#/';
+      return false;
+    }, '刪除帳號');
+  });
+  /* 修改密碼（PUT /api/me/password：old_passwd、new_passwd） */
+  $('#change-pw').onclick = () => { const u = usr(meId());
+    modal('修改密碼', `<div class="form-grid pw-grid">
+      <label class="field">目前密碼<input type="password" name="old_passwd" required autocomplete="current-password"><small class="err" data-err="old_passwd"></small></label>
+      <label class="field">新密碼<input type="password" name="new_passwd" required autocomplete="new-password"><small class="hint">至少 8 個字元，且不可與目前密碼相同</small><small class="err" data-err="new_passwd"></small></label>
+      <label class="field">確認新密碼<input type="password" name="new_passwd2" required autocomplete="new-password"><small class="err" data-err="new_passwd2"></small></label></div>`, (fd, f)=>{
+      const err = {};
+      if(u.passwd && fd.old_passwd !== u.passwd) err.old_passwd = '目前密碼不正確';
+      if(fd.new_passwd.length < 8) err.new_passwd = '新密碼至少 8 個字元';
+      else if(fd.new_passwd === fd.old_passwd) err.new_passwd = '新密碼不可與目前密碼相同';
+      if(fd.new_passwd2 !== fd.new_passwd) err.new_passwd2 = '兩次輸入的新密碼不一致';
+      if(!showErrors(f, err)) return false;
+      u.passwd = fd.new_passwd; toast('密碼已更新');
+    }, '更新密碼');
+  };
+  /* 編輯資料（PUT /api/me：user_name、phone_number、email 三者都送）；Authority 名稱為處室，由系統管理員設定，不能自行修改 */
+  $('#edit-profile').onclick = () => { const u = usr(meId()), fixedName = u.role==='authority';
+    modal('編輯個人資料', `<div class="form-grid">
+      <label class="field">${fixedName?'處室名稱':'使用者名稱'}<input name="user_name" value="${esc(u.user_name)}" required maxlength="20"${fixedName?' readonly':''}>${fixedName?'<small class="hint">處室名稱由系統管理員設定</small>':''}</label>
+      <label class="field">電話號碼<input name="phone_number" value="${esc(u.phone_number)}" required><small class="err" data-err="phone_number"></small></label>
+      <label class="field">電子郵件<input type="email" name="email" value="${esc(u.email)}" required><small class="err" data-err="email"></small></label></div>`, (fd, f)=>{
+      const phone = normPhone(fd.phone_number), err = {};
+      if(!/^[0-9]+$/.test(phone)) err.phone_number = '電話號碼只能包含數字';
+      else if(DB.users.some(x=>x!==u && x.phone_number===phone)) err.phone_number = '此電話號碼已被使用';
+      if(DB.users.some(x=>x!==u && x.email.toLowerCase()===fd.email.toLowerCase())) err.email = '此電子郵件已被使用';
+      if(!showErrors(f, err)) return false;
+      Object.assign(u, {user_name:fixedName ? u.user_name : fd.user_name.trim(), phone_number:phone, email:fd.email.trim()}); toast('已更新');
+    }, '儲存');
+  };
+}
+bind['a/profile'] = bindProfile;
+bind['ad/profile'] = bindProfile;

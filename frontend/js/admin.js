@@ -15,25 +15,25 @@ function activityLog(){
     L.push({t:n.notify_date, type:'track', what:it?`<a href="#/item/${it.item_id}">${esc(it.name)}</a>`:esc(n.item_id), who:t?usr(t.user_id).user_name:'—', detail:`寄送通知（${esc(n.track_id)}）`}); });
   return L.sort((a,b)=>D(b.t)-D(a.t));
 }
-function adDash(q={}){
-  const cnt = k => DB.items.filter(i=>i.current_status===k).length, max = Math.max(...Object.keys(STATUS).map(cnt), 1);
-  const type = LOG_TYPES[q.type] ? q.type : '';
-  const all = activityLog(), {rows, meta} = paginate(type ? all.filter(l=>l.type===type) : all, q);
+function adRules(){
   return `
-  <div class="page-head"><div><h2>管理總覽</h2><p>物品狀態、保存天數設定與系統紀錄</p></div></div>
-  <div class="grid dash-grid">
-    <div class="card"><div class="log-head"><h3>全平台物品狀態</h3><span class="muted small">共 ${DB.items.length} 件</span></div>
-      ${Object.keys(STATUS).map(k=>`<div class="bar-row"><span>${STATUS[k]}</span><div class="bar"><i style="width:${cnt(k)/max*100}%"></i></div><b>${cnt(k)}</b></div>`).join('')}
-    </div>
-    <div class="card"><div class="log-head"><h3>最長保存天數</h3><span class="muted small">可販售類別，自登記日起算；逾期未售出即轉為待丟棄</span></div>
+  <div class="page-head"><div><h2>保存天數設定</h2><p>可販售類別自登記日起算；逾期未售出即轉為待丟棄</p></div></div>
+  <div class="dash-rules">
+    <div class="card">
       <div class="table-wrap" style="border:none"><table class="rule-table">
         <thead><tr><th>類別</th><th>招領天數</th><th>最長保存天數</th></tr></thead>
         <tbody>${DB.sellRules.map(r=>{ const t = typ(r.type_id);
           return `<tr><td>${ico(t)} ${esc(t.name)}</td><td>${t.max_claim_days}</td><td><input type="number" min="1" data-rule="${r.type_id}" value="${r.max_preserve_days}"> 天</td></tr>`; }).join('')}</tbody>
       </table></div>
     </div>
-  </div>
-  <div class="card" style="margin-top:16px">
+  </div>`;
+}
+function adDash(q={}){
+  const type = LOG_TYPES[q.type] ? q.type : '';
+  const all = activityLog(), {rows, meta} = paginate(type ? all.filter(l=>l.type===type) : all, q);
+  return `
+  <div class="page-head"><div><h2>管理總覽</h2><p>系統紀錄</p></div></div>
+  <div class="card">
     <div class="log-head"><h3>系統紀錄</h3><span class="muted small">共 ${meta.total} 筆</span></div>
     <div class="tabs log-tabs">${[['','全部'], ...Object.entries(LOG_TYPES)].map(([k,l])=>`<a class="${type===k?'on':''}" href="#/ad/dash${k?'?type='+k:''}">${l}<span class="count">${k?all.filter(x=>x.type===k).length:all.length}</span></a>`).join('')}</div>
     <div class="table-wrap" style="border:none"><table><thead><tr><th>時間</th><th>類型</th><th>對象</th><th>內容</th><th>操作者／相關單位</th></tr></thead>
@@ -94,7 +94,7 @@ bind['ad/users'] = () => {
     if(fd.passwd.length < 8) err.passwd = '密碼至少 8 個字元';
     if(!fd.building_id) err.building_id = '請選擇所屬建築物';
     if(!showErrors(f, err)) return false;
-    const id = nextId(DB.users.filter(u=>u.role==='authority'), 'user_id', 'A', 2);
+    const id = nextId(DB.users.filter(u=>u.role==='authority'), 'user_id', 'USER', 4);
     DB.users.push({user_id:id, user_name:fd.user_name.trim(), phone_number:phone, email:fd.email.trim(), role:'authority', passwd:fd.passwd, status:'active'});
     DB.authorities.push({user_id:id, building_id:fd.building_id});
     toast(`已建立 ${id}`);
@@ -102,7 +102,7 @@ bind['ad/users'] = () => {
 };
 
 /* 最長保存天數（PUT /api/admin/types/{id} 的 max_preserve_days） */
-bind['ad/dash'] = () => document.querySelectorAll('[data-rule]').forEach(i=>i.onchange=()=>{
+bind['ad/rules'] = () => document.querySelectorAll('[data-rule]').forEach(i=>i.onchange=()=>{
   const r = rule(i.dataset.rule);
   if(Number(i.value) < typ(r.type_id).max_claim_days){ toast('最長保存天數不應小於招領天數'); i.value=r.max_preserve_days; return; }
   r.max_preserve_days = Number(i.value); toast('已儲存');

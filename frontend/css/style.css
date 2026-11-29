@@ -727,3 +727,10 @@ tr.sess-row-live td{background:#EEF5E4}
 tr.sess-row-live td:first-child{box-shadow:inset 4px 0 0 #6FA04A}
 tr.sess-row-live td:first-child b{color:#3F5E2A}
 .tag.tag-live{background:#6FA04A;color:#fff}
+.dash-rules{max-width:640px}
+
+/* 保管單位詳情頁 */
+.auth-card{max-width:640px}
+.auth-note{margin:14px 0 0;padding-top:12px;border-top:1px dashed var(--line)}
+.auth-link{color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.auth-link:hover{text-decoration-color:currentColor}

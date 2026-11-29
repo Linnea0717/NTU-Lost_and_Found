@@ -32,6 +32,8 @@ const usr = id => DB.users.find(u=>u.user_id===id) || {user_name:'（已刪除�
 const item = id => DB.items.find(i=>i.item_id===id);
 const sess = id => DB.sessions.find(s=>s.session_id===id);
 const authBld = aid => bld((DB.authorities.find(a=>a.user_id===aid)||{}).building_id);
+/* 保管單位名稱連到保管單位詳情頁（GET /api/authorities/{authority_id}） */
+const authLink = aid => `<a class="auth-link" href="#/authority/${esc(aid)}">${esc(usr(aid).user_name)}</a>`;
 const rule = tid => DB.sellRules.find(r=>r.type_id===tid);
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -217,9 +219,10 @@ const NAV = {
   guest:     PUBLIC_NAV,
   member:    [...PUBLIC_NAV, ['m/tracks','失物追蹤'], ['m/orders','我的預約']],
   authority: [['','首頁'],['a/items','拾獲物管理'],['a/sessions','拍賣會'],['a/sales','交易'],['a/discard','待丟棄']],
-  admin:     [['','首頁'],['ad/dash','管理總覽'],['ad/users','使用者管理']],
+  admin:     [['','首頁'],['ad/dash','管理總覽'],['ad/rules','保存天數'],['ad/users','使用者管理']],
 };
 const ROLE_LABEL = {member:'Member', authority:'Authority', admin:'Admin'};
+const PROFILE_OF = {member:'m/profile', authority:'a/profile', admin:'ad/profile'};
 const ROLE_TAG = {authority:'官方機構', admin:'系統管理'};
 const NAV_ICON = {
   '':'<path d="M3.5 10.5 12 4l8.5 6.5"/><path d="M5.5 9v10.5h13V9"/><path d="M10 19.5v-5h4v5"/>',
@@ -240,7 +243,7 @@ const NAV_ICON = {
   login:'<path d="M14 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-4"/><path d="M4.5 12h10M11 8.5 14.5 12 11 15.5"/>',
   logout:'<path d="M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4"/><path d="M19.5 12h-10M16 8.5l3.5 3.5-3.5 3.5"/>',
 };
-const ICON_OF = {'ad/dash':'dash','a/items':'box','a/sales':'receipt','a/sessions':'sessions','a/discard':'trash','ad/users':'users'};
+const ICON_OF = {'ad/dash':'dash','a/items':'box','a/sales':'receipt','a/sessions':'sessions','a/discard':'trash','ad/users':'users','ad/rules':'rules'};
 const navIcon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[ICON_OF[k]||k]||''}</svg>`;
 
 function renderChrome(parts){
@@ -258,7 +261,7 @@ function renderChrome(parts){
     const who = `<span class="uavatar">${esc(u.user_name.slice(0,1))}</span><span class="who"><b>${esc(u.user_name)}</b></span>`;
     $('#userbox').innerHTML = (state.role==='member'
         ? `<a class="user-chip ${cur==='m/profile'?'on':''}" href="#/m/profile" title="個人資料">${who}</a>`
-        : `<span class="user-chip">${who}</span>`)
+        : `<a class="user-chip ${cur===PROFILE_OF[state.role]?'on':''}" href="#/${PROFILE_OF[state.role]}" title="個人資料">${who}</a>`)
       + `<a class="logout-btn" href="guest.html#/" title="登出" data-logout>${navIcon('logout')}<span>登出</span></a>`;
   }
 }
@@ -279,11 +282,12 @@ function render(){
     case 'types': html = pageTypes(); break;
     case 'items': html = pageItems(q); break;
     case 'item': html = pageItem(p1); break;
+    case 'authority': html = pageAuthority(p1); break;
     case 'sessions': html = pageSessions(); break;
     case 'session': html = p2 ? pageListing(p1, p2) : pageSession(p1); break;
     case 'm': html = guard('member', ()=>({profile:mProfile, tracks:mTracks, orders:()=>mOrders(q)}[p1]||mProfile)()); break;
-    case 'a': html = guard('authority', ()=>p1==='session' ? aSession(p2) : p1==='item' ? aItem(p2) : ({items:()=>aItems(q), sales:()=>aSales(q), sessions:aSessions, discard:aDiscard}[p1]||(()=>aItems(q)))()); break;
-    case 'ad': html = guard('admin', ()=>({dash:()=>adDash(q), users:()=>adUsers(q)}[p1]||(()=>adDash(q)))()); break;
+    case 'a': html = guard('authority', ()=>p1==='session' ? aSession(p2) : p1==='item' ? aItem(p2) : ({profile:pageMyProfile, items:()=>aItems(q), sales:()=>aSales(q), sessions:aSessions, discard:aDiscard}[p1]||(()=>aItems(q)))()); break;
+    case 'ad': html = guard('admin', ()=>({profile:pageMyProfile, dash:()=>adDash(q), rules:adRules, users:()=>adUsers(q)}[p1]||(()=>adDash(q)))()); break;
     default: html = `<div class="empty">找不到這個頁面。<a href="#/">回首頁</a></div>`;
   }
   $('#app').innerHTML = html;
