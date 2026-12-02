@@ -70,7 +70,17 @@ def client() -> Iterator[TestClient]:
     # MonkeyPatch 暫時把 DATABASE_URL 換成測試資料庫，離開 with 時自動還原
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("DATABASE_URL", url)  # 環境變數優先於 .env
+        mp.setenv("JWT_SECRET", "integration-test-secret-at-least-32-bytes")
         get_settings.cache_clear()  # 讓設定重新讀取
         with TestClient(create_app()) as test_client:
             yield test_client
     get_settings.cache_clear()
+
+
+@pytest.fixture(scope="session")
+def test_db(client: TestClient) -> Iterator[psycopg.Connection[tuple[object, ...]]]:
+    """直接連測試資料庫，供測試準備資料（例如設定已知密碼）；依賴 client 確保資料庫已重建。"""
+    url = get_test_database_url()
+    assert url
+    with psycopg.connect(url, autocommit=True) as conn:
+        yield conn

@@ -44,7 +44,7 @@ FastAPI，同時提供 `frontend/` 的靜態頁面與 `/api/*`，前後端同源
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env               # 填入 DATABASE_URL 等設定
+cp .env.example .env               # 填入 DATABASE_URL、JWT_SECRET（至少 32 bytes 的隨機字串）等設定
 uvicorn backend.app.main:app --reload
 ```
 

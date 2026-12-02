@@ -15,9 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import db
-from .config import REPO_ROOT
+from .config import REPO_ROOT, get_settings
 from .errors import ApiError, FieldErrors, validation_failed
-from .routers import catalog
+from .routers import auth, catalog, me
 
 FRONTEND_DIR = REPO_ROOT / "frontend"
 
@@ -132,6 +132,8 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> JSONRespo
 # lifespan：yield 之前在伺服器啟動時執行，之後在關閉時執行
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    if not get_settings().jwt_secret:
+        raise RuntimeError("JWT_SECRET 未設定：在 .env 填入任意長隨機字串（至少 32 bytes）")
     db.open_pool()
     yield
     db.close_pool()
@@ -147,6 +149,8 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.add_exception_handler(Exception, handle_unexpected_error)
 
     app.include_router(catalog.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
+    app.include_router(me.router, prefix="/api")
     for router in extra_routers:
         app.include_router(router)
 
