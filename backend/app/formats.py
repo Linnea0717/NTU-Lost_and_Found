@@ -166,6 +166,11 @@ def me(row: DictRow) -> Json:
     }
 
 
+def admin_user(row: DictRow) -> Json:
+    """AdminUser：Me 加上 status（只在 Admin API 回傳）。"""
+    return {**me(row), "status": row["status"]}
+
+
 def session_summary(row: DictRow) -> Json:
     """SessionSummary：row 的欄位見 sessions.SESSION_COLUMNS。"""
     return {

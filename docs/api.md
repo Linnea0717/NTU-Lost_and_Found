@@ -682,8 +682,11 @@ SELECT COUNT(*) FROM (
 | PUT | `/api/admin/users/{user_id}/status` | 停用或恢復帳號 | `{ "status": "deleted" }` 或 `"active"` | `AdminUser` |
 | PUT | `/api/admin/users/{user_id}/password` | 重設密碼 | `new_passwd` | `null` |
 
+- `GET /api/admin/users` 依 `user_id` 排序；`q` 以部分比對搜尋，不區分大小寫；比對 `phone_number` 時先移除 `q` 中的 `-` 與空白。
 - 建立 Authority 時，在同一個 transaction 內 INSERT `users`（`role = authority`）與 `authorities`。
-- Authority 的 `user_name` 為處室名稱，不可與其他 Authority 重複，否則回 `422 VALIDATION_FAILED`。
+- Authority 的 `user_name` 為處室名稱，不可與其他 Authority（含已停用者）重複，否則回 `422 VALIDATION_FAILED`；與 Member 同名不受限制。
+- `building_id` 不存在時回 `422 VALIDATION_FAILED`。欄位格式都正確時，`user_name`、`email`、`phone_number` 重複與 `building_id` 不存在的錯誤在同一個回應的 `errors` 一次列出。
+- `PUT /api/admin/authorities/{user_id}` 的 `user_id` 不存在或不是 Authority 時回 `404`。
 - 不提供修改 `role` 的 API；Member 要成為 Authority 時另建帳號。
 - Admin 不能停用自己或其他 Admin 帳號，回 `403`。
 - 停用 Member 的效果與 Member 自行刪除帳號相同。停用 Authority 後該帳號無法登入，其保管的物品與場次維持原狀。
