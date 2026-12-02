@@ -117,17 +117,96 @@ LIMIT 20 OFFSET 0;
 
 ## 效能：Admin 系統紀錄
 
-`GET /api/admin/logs` 以 `UNION ALL` 合併五張表後依時間排序，各子查詢需能依時間倒序取前 1000 筆：
+`GET /api/admin/logs` 以 `UNION ALL` 合併五張表後依時間排序，各子查詢依時間倒序取前 n 筆（n 為該頁最後一筆的位置，最多 1000）。index 的欄位順序與子查詢的 `ORDER BY` 相同，讀到 n 筆即可停止：
 
 | index | 子查詢 |
 | --- | --- |
-| `item_status (last_update_time DESC)` | 物品狀態變更（約 4.5 萬筆，最大的一段） |
-| `sales (order_time DESC)` | 預約 |
-| `sales (pickup_time DESC) WHERE pickup_time IS NOT NULL` | 取貨 |
-| `item_reclaimed (reclaimed_time DESC)` | 領回 |
-| `member_track (created_at DESC)`、`notification (notify_date DESC)` | 追蹤建立、寄送通知 |
+| `item_status (last_update_time DESC, item_id DESC)` | 物品狀態變更（約 4.5 萬筆，最大的一段） |
+| `sales (order_time DESC, sale_id DESC)` | 預約 |
+| `sales (pickup_time DESC, sale_id DESC) WHERE pickup_time IS NOT NULL` | 取貨 |
+| `item_reclaimed (reclaimed_time DESC, item_id DESC)` | 領回 |
+| `member_track (created_at DESC, track_id DESC)`、`notification (notify_date DESC, notification_id DESC)` | 追蹤建立、寄送通知 |
 
 此查詢跨五張表、資料量最大，可作為報告 3.3「最複雜、執行時間最長的查詢」的候選。
+
+查詢的 SQL 由 `backend/app/logs.py` 組成：`SOURCES` 為各來源的子查詢，`search_logs()` 合併後分頁。不帶 `type`、第 1 頁時（`n = 20`）：
+
+```sql
+SELECT l.time, l.type, l.event, l.item_id, it.name AS item_name,
+       l.sale_id, l.track_id, l.status, l.claimant_name,
+       u.user_id AS actor_id, u.user_name AS actor_name
+FROM (
+  SELECT * FROM (
+    (SELECT st.last_update_time, 'item', 'item_status',
+            st.item_id, NULL, NULL, st.status,
+            NULL, NULL, st.item_id
+     FROM item_status AS st
+     ORDER BY st.last_update_time DESC, st.item_id DESC
+     LIMIT 20)
+    UNION ALL
+    (SELECT sa.order_time, 'sale', 'sale_ordered',
+            sa.item_id, sa.sale_id, NULL, NULL,
+            NULL, sa.buyer_user_id, sa.sale_id
+     FROM sales AS sa
+     ORDER BY sa.order_time DESC, sa.sale_id DESC
+     LIMIT 20)
+    UNION ALL
+    (SELECT sa.pickup_time, 'sale', 'sale_picked_up',
+            sa.item_id, sa.sale_id, NULL, NULL,
+            NULL, ss.authority_id, sa.sale_id
+     FROM sales AS sa
+     JOIN selling_session AS ss ON ss.session_id = sa.session_id
+     WHERE sa.pickup_time IS NOT NULL
+     ORDER BY sa.pickup_time DESC, sa.sale_id DESC
+     LIMIT 20)
+    UNION ALL
+    (SELECT r.reclaimed_time, 'reclaim', 'reclaimed',
+            r.item_id, NULL, NULL, NULL,
+            r.claimant_name, NULL, r.item_id
+     FROM item_reclaimed AS r
+     ORDER BY r.reclaimed_time DESC, r.item_id DESC
+     LIMIT 20)
+    UNION ALL
+    (SELECT mt.created_at, 'track', 'track_created',
+            NULL, NULL, mt.track_id, NULL,
+            NULL, mt.user_id, mt.track_id
+     FROM member_track AS mt
+     ORDER BY mt.created_at DESC, mt.track_id DESC
+     LIMIT 20)
+    UNION ALL
+    (SELECT n.notify_date, 'track', 'notification_sent',
+            n.item_id, NULL, n.track_id, NULL,
+            NULL, mt.user_id, n.notification_id
+     FROM notification AS n
+     JOIN member_track AS mt ON mt.track_id = n.track_id
+     ORDER BY n.notify_date DESC, n.notification_id DESC
+     LIMIT 20)
+  ) AS merged (time, type, event, item_id, sale_id, track_id, status, claimant_name, actor_id, sort_key)
+  ORDER BY time DESC, event, sort_key DESC
+  LIMIT 20 OFFSET 0
+) AS l
+LEFT JOIN item AS it ON it.item_id = l.item_id
+JOIN users AS u ON u.user_id = COALESCE(l.actor_id, it.authority_id)
+ORDER BY time DESC, event, sort_key DESC;
+```
+
+- 合併後的前 n 筆，在各自的來源中也一定在前 n 筆，因此各子查詢只需取前 n 筆，不必排序整張表。
+- `sort_key` 為各來源內唯一的鍵；同一時間的紀錄依 `event`、`sort_key` 排序，分頁結果固定。
+- 物品狀態變更與領回的 actor 為物品的保管單位。這兩段不在子查詢內 JOIN `item`，分頁後才連接：在子查詢內 JOIN 時，planner 先以 Hash Join 連接 `item_status` 全部 4.5 萬筆再排序，該段由 5.4 ms 增為 13.5 ms。
+- `type_counts` 以 `SELECT COUNT(*) FROM (... LIMIT 1001)` 分別數各類型，四項合計 0.3 ms。
+
+2026-12-02 在本機資料庫（`item_status` 44,644 筆、`item_reclaimed` 8,066 筆）以 `EXPLAIN ANALYZE` 量測分頁查詢，各 15 次取中位數：
+
+| 條件 | 無上表 index | 建立 `item_status`、`item_reclaimed` 兩個 index 後 |
+| --- | ---: | ---: |
+| 全部，第 1 頁 | 10.9 ms | 0.9 ms |
+| 全部，第 50 頁（n = 1000） | 13.8 ms | 2.9 ms |
+| `type=item`，第 1 頁 | 8.6 ms | 0.1 ms |
+| `type=track`，第 1 頁 | 0.9 ms | — |
+
+- 無 index 時，`item_status` 一律 Seq Scan 全表後以 top-N heapsort 取前 n 筆，佔執行時間的大部分。
+- 建立 index 後改為 Index Scan，讀到 n 筆即停止（第 1 頁實際只讀 20 筆）。
+- 其餘來源的資料量小，`sales`、`member_track`、`notification` 的 index 在目前資料量下影響不大。
 
 ## 待討論
 

@@ -15,7 +15,7 @@ from psycopg import Cursor, sql
 from psycopg.rows import DictRow
 
 from .errors import validation_error
-from .item_status import ItemStatus
+from .item_status import CLAIM_DEADLINE, ItemStatus
 from .pagination import PageParams, fetch_page
 from .timezone import TAIPEI
 
@@ -45,9 +45,9 @@ SUMMARY_COLUMNS = sql.SQL(
     i.authority_id, au.user_name AS authority_name,
     a.building_id AS authority_building_id, ab.name AS authority_building_name,
     i.current_status,
-    i.record_time + t.max_claim_days * INTERVAL '1 day' AS claim_deadline
+    {claim_deadline} AS claim_deadline
     """
-)
+).format(claim_deadline=CLAIM_DEADLINE)
 
 # item 的 FK 都是 NOT NULL，LEFT JOIN 與 JOIN 結果相同。用 LEFT JOIN 是因為
 # PostgreSQL 會移除「沒有被引用、且以 unique key 連接」的 LEFT JOIN：

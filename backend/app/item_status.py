@@ -37,13 +37,23 @@ def change_status(
     at 為狀態變更的時間，預設為 clock_timestamp()（執行當下的時間）。不用 now()：
     now() 在整個 transaction 內固定，同一 transaction 變更兩次會撞
     item_status 的 PK (item_id, last_update_time)。
+
+    寫入的時間不早於此物品最後一筆歷程（至少晚 1 微秒）：排程以假設的時間（at）執行時，
+    歷程仍依時間排序，最後一筆即為 current_status，也不會與既有的歷程撞 PK。
     """
     cur.execute(
         """
         INSERT INTO item_status (item_id, last_update_time, status)
-        VALUES (%s, COALESCE(%s, clock_timestamp()), %s)
+        SELECT %(item_id)s::varchar,
+               GREATEST(
+                   COALESCE(%(at)s::timestamptz, clock_timestamp()),
+                   MAX(last_update_time) + INTERVAL '1 microsecond'
+               ),
+               %(status)s
+        FROM item_status
+        WHERE item_id = %(item_id)s
         """,
-        (item_id, at, status),
+        {"item_id": item_id, "at": at, "status": status},
     )
     cur.execute(
         "UPDATE item SET current_status = %s WHERE item_id = %s",
@@ -73,11 +83,37 @@ def require_status(item: DictRow, *allowed: ItemStatus) -> None:
         raise ApiError(409, "INVALID_ITEM_STATUS", "物品目前的狀態不允許此操作")
 
 
-# ---------- 販售流程的狀態推導 ----------
+# ---------- 期限 ----------
+
+# 招領期限：record_time + 類別的 max_claim_days。查詢須以 i 為 item、t 為 type
+CLAIM_DEADLINE = sql.SQL("i.record_time + t.max_claim_days * INTERVAL '1 day'")
 
 # 保存期限：record_time + 類別的 max_preserve_days。查詢須以 i 為 item、sr 為
 # LEFT JOIN 的 sell_rule；類別沒有 sell_rule 時為 NULL
 PRESERVE_DEADLINE = sql.SQL("i.record_time + sr.max_preserve_days * INTERVAL '1 day'")
+
+# 逾期後先轉 overdue_pending、等到保存期限的處理方式（decisions.md「逾期物品依類別的處理方式」）。
+# pending（TYPE23 其他）比照 sell，但只有 sell 能上架；其他處理方式直接轉 waiting_disposal
+PRESERVED_ACTIONS = ("sell", "pending")
+
+
+def decide_overdue_status(
+    overdue_action: str, preserve_deadline: datetime | None, now: datetime
+) -> ItemStatus:
+    """純函式：claiming 物品超過 claim_deadline 後的狀態（排程 overdue_items）。
+
+    sell、pending 類別未超過保存期限 → overdue_pending，已超過 → waiting_disposal；
+    沒有 sell_rule（preserve_deadline 為 None）時視為沒有保存期限，與 decide_sale_flow_status 一致。
+    其他處理方式 → waiting_disposal。
+    """
+    if overdue_action in PRESERVED_ACTIONS and (
+        preserve_deadline is None or now < preserve_deadline
+    ):
+        return "overdue_pending"
+    return "waiting_disposal"
+
+
+# ---------- 販售流程的狀態推導 ----------
 
 # 不屬於販售流程的狀態：招領中、已領回、已處置的物品不由上架場次決定狀態
 OUTSIDE_SALE_FLOW: tuple[ItemStatus, ...] = ("claiming", "reclaimed", "disposed")

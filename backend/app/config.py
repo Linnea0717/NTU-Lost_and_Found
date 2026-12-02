@@ -16,8 +16,11 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
     )
 
+    # local 時，排程手動觸發可指定假設的目前時間（api.md 8.4）
     app_env: str = "local"
     database_url: str
+    # 後端啟動時是否自動執行排程（scheduler.py）；整合測試設為 false
+    scheduler_enabled: bool = True
 
     # 之後的 ticket 才會用到；未設定時為 None
     mongodb_uri: str | None = None
@@ -27,7 +30,15 @@ class Settings(BaseSettings):
     r2_secret_access_key: str | None = None
     r2_bucket: str | None = None
     r2_public_base_url: str | None = None
-    jwt_secret: str | None = None  # 後端啟動時檢查，未設定則無法啟動（main.py）
+    # 寄信（mailer.py）：SMTP_HOST 未設定時不寄信，只寫 log；SMTP_FROM 未設定時以 SMTP_USER 寄出
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_starttls: bool = True
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    # 以下兩個密鑰在後端啟動時檢查，未設定則無法啟動（main.py）
+    jwt_secret: str | None = None
     claim_code_secret: str | None = None
 
 

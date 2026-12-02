@@ -7,3 +7,4 @@ bcrypt
 PyJWT
 boto3
 python-multipart
+apscheduler>=3.11,<4

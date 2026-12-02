@@ -9,6 +9,13 @@ from ..responses import ok
 
 router = APIRouter(tags=["catalog"])
 
+# Type 的欄位：max_preserve_days 來自 sell_rule，沒有紀錄時為 NULL（routers/admin_catalog.py 共用）
+TYPE_SELECT = """
+    SELECT t.type_id, t.name, t.max_claim_days, t.overdue_action, sr.max_preserve_days
+    FROM type AS t
+    LEFT JOIN sell_rule AS sr ON sr.type_id = t.type_id
+"""
+
 
 @router.get("/buildings")
 def list_buildings() -> dict[str, Any]:
@@ -23,15 +30,7 @@ def list_buildings() -> dict[str, Any]:
 @router.get("/types")
 def list_types() -> dict[str, Any]:
     with db.transaction() as cur:
-        cur.execute(
-            """
-            SELECT t.type_id, t.name, t.max_claim_days, t.overdue_action,
-                   sr.max_preserve_days
-            FROM type AS t
-            LEFT JOIN sell_rule AS sr ON sr.type_id = t.type_id
-            ORDER BY t.type_id
-            """
-        )
+        cur.execute(TYPE_SELECT + " ORDER BY t.type_id")
         rows = cur.fetchall()
     return ok([formats.type_(r) for r in rows])
 

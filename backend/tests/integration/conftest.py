@@ -70,7 +70,11 @@ def client() -> Iterator[TestClient]:
     # MonkeyPatch 暫時把 DATABASE_URL 換成測試資料庫，離開 with 時自動還原
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("DATABASE_URL", url)  # 環境變數優先於 .env
+        mp.setenv("APP_ENV", "local")  # 排程手動觸發可指定 now（test_jobs.py）
+        # 不自動執行排程：排程每分鐘改動整個資料庫，會讓其他測試的結果不固定
+        mp.setenv("SCHEDULER_ENABLED", "false")
         mp.setenv("JWT_SECRET", "integration-test-secret-at-least-32-bytes")
+        mp.setenv("CLAIM_CODE_SECRET", "integration-test-claim-code-secret-32b")
         get_settings.cache_clear()  # 讓設定重新讀取
         with TestClient(create_app()) as test_client:
             yield test_client

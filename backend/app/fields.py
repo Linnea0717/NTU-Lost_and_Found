@@ -134,3 +134,51 @@ SellingName = Annotated[
 ]
 # 0 以上的整數。strict=True：只接受 JSON 整數，"5"、5.0 等字串或小數也回 422
 Price = Annotated[int, Field(strict=True, ge=0, le=PRICE_MAX)]
+
+
+# ---------- 失物追蹤 ----------
+
+KEYWORD_MAX_LENGTH = 100  # track_item_keywords.keyword VARCHAR(100)
+TRACK_MIN_DAYS = 1
+TRACK_MAX_DAYS = 180
+
+Keyword = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=KEYWORD_MAX_LENGTH)
+]
+# 追蹤天數：1～180 的 JSON 整數（strict 同 Price）
+DurationDays = Annotated[int, Field(strict=True, ge=TRACK_MIN_DAYS, le=TRACK_MAX_DAYS)]
+
+
+# ---------- 建築物與類別 ----------
+
+BUILDING_NAME_MAX_LENGTH = 100  # building.name VARCHAR(100)
+DEPARTMENT_MAX_LENGTH = 20  # building.department VARCHAR(20)
+TYPE_NAME_MAX_LENGTH = 50  # type.name VARCHAR(50)
+# 招領與保存天數的上限：期限以 record_time + 天數計算，過大的值會讓日期超出範圍
+RULE_MAX_DAYS = 3650
+
+# 現有編號分組：BD + 3 位數字，或 BDA、BDB + 2 位數字（docs/db-schema.md「ID 格式」）
+BUILDING_ID_PATTERN = re.compile(r"BD[0-9]{3}|BD[AB][0-9]{2}")
+
+
+def check_building_id(value: str) -> str:
+    if not BUILDING_ID_PATTERN.fullmatch(value):
+        raise ValueError("建築物編號須為 BD 加 3 位數字，或 BDA、BDB 加 2 位數字")
+    return value
+
+
+BuildingId = Annotated[
+    str, StringConstraints(strip_whitespace=True), AfterValidator(check_building_id)
+]
+BuildingName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=BUILDING_NAME_MAX_LENGTH),
+]
+Department = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=DEPARTMENT_MAX_LENGTH)
+]
+TypeName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TYPE_NAME_MAX_LENGTH)
+]
+# 招領天數、保存天數：1～RULE_MAX_DAYS 的 JSON 整數（strict 同 Price）
+RuleDays = Annotated[int, Field(strict=True, ge=1, le=RULE_MAX_DAYS)]

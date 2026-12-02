@@ -343,12 +343,30 @@ SELECT COUNT(*) FROM (
 | POST | `/api/me/claim-code` | 我的帳號頁：臨櫃認領時出示的認領碼 | — | `{ user_id, claim_code, expires_at }` |
 | GET | `/api/me/reclaimed` | 我的帳號頁：找回紀錄 | — | `MyReclaimed[]`（分頁） |
 
-- `expired` 的追蹤不可修改，也不可恢復為 `active`，回 `409 TRACK_EXPIRED`。
-- `duration_days` 為 1～180。
+- `expired`、`found` 的追蹤不可修改條件，也不可暫停或恢復，回 `409 TRACK_EXPIRED`（「已到期或已找到的追蹤不可修改」），只能刪除。`expires_at` 已過、但排程 `expire_tracks` 尚未轉為 `expired` 的追蹤同樣回 `409 TRACK_EXPIRED`。
+- `PUT .../status` 只接受 `active`、`paused`，其他值回 `422 VALIDATION_FAILED`；設為目前的狀態時不變更，照常回傳 `Track`。
+- `duration_days` 為 1～180 的整數；`type_ids`、`building_ids`、`colors` 中有查不到的值時回 `422 VALIDATION_FAILED`，`errors` 列出所有有問題的欄位。`keywords` 去除前後空白後須為 1～100 字，空白的關鍵字回 `422`。重複的值只記錄一次。
 - 修改條件後，已通知的物品仍保留在通知列表中，可能不符合新條件；新條件只用於之後新登記的物品。
-- 修改 `duration_days` 時，`expires_at` 仍以原 `created_at` 計算。
-- 刪除追蹤時，其通知紀錄一併刪除。
-- 追蹤列表以 `recent_notifications` 顯示最近的通知；超過 5 筆時，以 `GET /api/me/tracks/{track_id}/notifications` 取得完整列表。
+- 修改 `duration_days` 時，`expires_at` 仍以原 `created_at` 計算；計算出的 `expires_at` 已過時回 `422 VALIDATION_FAILED`（`errors.duration_days`），追蹤不變更。
+- 刪除追蹤時，其通知紀錄一併刪除。任何狀態的追蹤都可刪除。
+- 追蹤不存在回 `404 NOT_FOUND`；不是自己的追蹤回 `403 FORBIDDEN`。
+- `GET /api/me/tracks` 依 `created_at` 新到舊排列；`status` 可多選，`all` 視為不篩選，不是允許的值時回 `422 VALIDATION_FAILED`。
+- `types` 依 `type_id`、`buildings` 依 `building_id`、`keywords` 依字串、`colors` 依 `color_id` 排列。
+- 追蹤列表以 `recent_notifications` 顯示最近的通知；超過 5 筆時，以 `GET /api/me/tracks/{track_id}/notifications` 取得完整列表。同一時間的通知依 `notification_id` 新到舊。
+
+追蹤條件的比對（排程 `notify_tracks` 與登記領回時以認領碼把追蹤設為 `found`，都使用此規則）：
+
+- 類別、建築物、關鍵字、顏色四種條件須全部符合；同一種條件內的多個值符合任一即可；空陣列代表不限制。
+- 類別比對 `item.type_id`，建築物比對 `item.found_building_id`。
+- 關鍵字以不分大小寫的部分比對 `item.name`、`item.description`；關鍵字中的 `%`、`_` 照字面比對。
+- 顏色以 `color_id` 比對：物品的任一顏色在追蹤的顏色中即符合。
+
+排程 `notify_tracks`（每日 18:00）另外限定：
+
+- 只比對 `active` 且 `expires_at` 未到的追蹤；帳號已刪除的會員不通知。
+- 只比對過去 24 小時內登記（`record_time`）、目前仍為 `claiming`，且在追蹤建立之後登記的物品。暫停期間登記的物品，恢復追蹤後不補通知。
+- 同一追蹤與同一物品只通知一次。
+- 寫入 `NOTIFICATION` 後寄信給會員，每位會員一封，列出這次符合的所有物品；寄信失敗不影響已寫入的通知。
 
 ```json
 // POST /api/me/tracks
@@ -391,9 +409,12 @@ SELECT COUNT(*) FROM (
 { "user_id": "USER1036", "claim_code": "482913", "expires_at": "2026-12-02T15:20:00+08:00" }
 ```
 
-- `claim_code` 為後端以密鑰對 `user_id` 與 10 分鐘時間區間計算的 HMAC，不儲存於資料庫；在 `expires_at` 前有效，有效期內重複呼叫得到相同的碼。
+- `claim_code` 為後端以密鑰對 `user_id` 與 10 分鐘時間區間計算的 HMAC，不儲存於資料庫。時間區間從臺北時間的整 10 分鐘開始（例如 15:10～15:20），同一區間內重複呼叫得到相同的碼。
+- 認領碼在所屬區間與下一個區間內有效，`expires_at` 為下一個區間的結束時間：例如 15:13 或 15:19 取得的碼，`expires_at` 都是 15:30，從取得起算有效 10～20 分鐘。進入下一個區間後再呼叫會得到新的碼，先前的碼在其 `expires_at` 前仍有效。
+- 這兩支 API 只接受 Member，其他角色回 `403 FORBIDDEN`。
 - 認領碼不是領回的條件：沒有帳號或沒有出示認領碼的人照常領回，`claimant_user_id` 為 `null`。
-- 找回紀錄（`GET /api/me/reclaimed`）列出 `claimant_user_id` 為自己的領回紀錄，只回傳物品摘要與領回時間，不回傳 `ReclaimedInfo` 的領回者資料。點開單筆時以 `GET /api/items/{item_id}` 取得物品詳情。
+- 設為 `found` 的追蹤依上方「追蹤條件的比對」判斷；`expires_at` 已過的追蹤視為到期，不設為 `found`。
+- 找回紀錄（`GET /api/me/reclaimed`）列出 `claimant_user_id` 為自己的領回紀錄，依 `reclaimed_time` 新到舊，只回傳物品摘要與領回時間，不回傳 `ReclaimedInfo` 的領回者資料。點開單筆時以 `GET /api/items/{item_id}` 取得物品詳情。
 
 ## 6. 販售場次與預約（公開瀏覽，Member 預約）
 
@@ -571,8 +592,9 @@ SELECT COUNT(*) FROM (
 ```
 
 - `claimant_name`（1～50 字）、`claimant_phone_number`、`reclaimed_time` 必填；`claimant_student_id`（最多 9 字）、`claimant_id_last4`（4 個英數字）選填，空字串視為未填。電話去除 `-` 與空白後須為純數字；`reclaimed_time` 不得晚於現在。
-- `claimant_user_id` 與 `claim_code` 為選填，必須同時提供或同時省略；認領碼的用途見第 5 節。
-- 認領碼不符或已過期時回 `422 CLAIM_CODE_INVALID`，整筆領回不寫入；Authority 可請認領者重新產生，或省略這兩個欄位照常登記。
+- `claimant_user_id` 與 `claim_code` 為選填，必須同時提供或同時省略（空字串視為省略），只提供其中一個時回 `422 VALIDATION_FAILED`，`errors` 列出缺少的欄位；認領碼的用途見第 5 節。
+- 認領碼不符或已過期時回 `422 CLAIM_CODE_INVALID`，整筆領回不寫入；Authority 可請認領者重新產生，或省略這兩個欄位照常登記。`claimant_user_id` 不是使用中的 Member（例如取得認領碼後刪除帳號）時同樣回 `422 CLAIM_CODE_INVALID`。
+- 檢查順序：先檢查欄位（含兩者須同時提供），再檢查物品權限與狀態（`404`、`403`、`409`），最後驗證認領碼。
 
 ### 7.2 逾期處理清單
 
@@ -660,8 +682,11 @@ SELECT COUNT(*) FROM (
 | PUT | `/api/admin/users/{user_id}/status` | 停用或恢復帳號 | `{ "status": "deleted" }` 或 `"active"` | `AdminUser` |
 | PUT | `/api/admin/users/{user_id}/password` | 重設密碼 | `new_passwd` | `null` |
 
+- `GET /api/admin/users` 依 `user_id` 排序；`q` 以部分比對搜尋，不區分大小寫；比對 `phone_number` 時先移除 `q` 中的 `-` 與空白。
 - 建立 Authority 時，在同一個 transaction 內 INSERT `users`（`role = authority`）與 `authorities`。
-- Authority 的 `user_name` 為處室名稱，不可與其他 Authority 重複，否則回 `422 VALIDATION_FAILED`。
+- Authority 的 `user_name` 為處室名稱，不可與其他 Authority（含已停用者）重複，否則回 `422 VALIDATION_FAILED`；與 Member 同名不受限制。
+- `building_id` 不存在時回 `422 VALIDATION_FAILED`。欄位格式都正確時，`user_name`、`email`、`phone_number` 重複與 `building_id` 不存在的錯誤在同一個回應的 `errors` 一次列出。
+- `PUT /api/admin/authorities/{user_id}` 的 `user_id` 不存在或不是 Authority 時回 `404`。
 - 不提供修改 `role` 的 API；Member 要成為 Authority 時另建帳號。
 - Admin 不能停用自己或其他 Admin 帳號，回 `403`。
 - 停用 Member 的效果與 Member 自行刪除帳號相同。停用 Authority 後該帳號無法登入，其保管的物品與場次維持原狀。
@@ -681,8 +706,14 @@ SELECT COUNT(*) FROM (
 - 不提供刪除：`item`、`authorities` 對 `building` 與 `type` 的 FK 為 RESTRICT，且歷史物品必須保留類別與拾獲地點。
 - `max_preserve_days` 為 `null` 時刪除該類別的 `SELL_RULE` 紀錄，有值時新增或更新。`overdue_action = sell` 時 `max_preserve_days` 必填，否則回 `422 VALIDATION_FAILED`。
 - `max_preserve_days` 不為 `null` 時須大於或等於 `max_claim_days`，否則回 `422 VALIDATION_FAILED`。兩個欄位分屬 `type` 與 `sell_rule`，無法以 CHECK 表達，由後端在同一個 transaction 內驗證。
-- `type.name` 重複時回 `422 VALIDATION_FAILED`。
+- `type.name` 重複時回 `422 VALIDATION_FAILED`。名稱重複與天數規則不符同時發生時，`errors` 一次列出。
+- `max_claim_days`、`max_preserve_days` 為 1～3650 的整數；`overdue_action` 為 `discard`、`sell`、`pending`、`donate`、`return_to_bank`、`send_to_police` 之一。`name`、`department` 去除前後空白後不可為空。
+- `POST` 成功回 `201`；`PUT` 的 `building_id`、`type_id` 不存在時回 `404 NOT_FOUND`。
 - 規則修改後，`claim_deadline`、`preserve_deadline` 依新規則計算，之後的排程依新規則處理尚未完成的物品；已是 `reclaimed`、`sold`、`disposed` 的物品不受影響，已轉出 `claiming` 的物品不會因期限延長而回到 `claiming`。
+- 修改規則時不檢查該類別已在逾期流程中的物品，修改一律生效，影響如下：
+  - `max_preserve_days` 改為 `null`：該類別的物品沒有 `preserve_deadline`，`overdue_pending` 的物品不再自動轉為 `waiting_disposal`。
+  - `max_preserve_days` 縮短：已上架的物品留在原場次，即使場次的 `start_time` 晚於新的 `preserve_deadline`；新上架與修改場次時間仍依新期限檢查（7.2）。
+  - `overdue_action` 由 `sell` 改為其他值：已上架的物品留在場次中，仍可預約與購買；之後不能再上架此類別的物品。
 
 ### 8.3 跨單位查詢
 
@@ -704,6 +735,10 @@ SELECT COUNT(*) FROM (
 
 - `job_name` 為 `notify_tracks`、`expire_tracks`、`overdue_items`、`start_sessions`、`end_sessions`、`expire_sales`，各 job 的內容見第 9 節。
 - `now` 用來假設目前時間，例如 demo「7 天未付款自動取消」而不必真的等 7 天。只在 `APP_ENV=local` 時接受，其他環境帶 `now` 回 `422 VALIDATION_FAILED`。
+- 帶 `now` 時，排程寫入的物品狀態歷程（`item_status.last_update_time`）也記為 `now`；`now` 早於該物品最後一筆歷程時，改記在最後一筆之後，歷程的最後一筆一定是 `current_status`。
+- `affected`：`notify_tracks` 為寫入的通知筆數，`expire_tracks` 為轉為 `expired` 的追蹤筆數，`expire_sales` 為轉為 `expired` 的交易筆數，`overdue_items`、`start_sessions`、`end_sessions` 為狀態有變的物品件數。
+- 同一 job 不會同時執行：排程或另一個手動觸發正在執行同一 job 時，等它結束後再執行。
+- `job_name` 不存在回 `404 NOT_FOUND`。
 
 ### 8.5 系統紀錄
 
@@ -723,10 +758,21 @@ SELECT COUNT(*) FROM (
   | --- | --- | --- |
   | `notify_tracks` | 每日 18:00 | 比對 `active` 追蹤與新登記物品，寫入 `NOTIFICATION` 並寄信 |
   | `expire_tracks` | 每日 00:00 | 超過 `expires_at` 的 `active`、`paused` 追蹤轉 `expired` |
-  | `overdue_items` | 每日 00:00 | 超過 `claim_deadline` 的 `claiming` 物品依類別轉 `overdue_pending` 或 `waiting_disposal`；超過 `preserve_deadline` 的 `overdue_pending` 物品轉 `waiting_disposal` |
+  | `overdue_items` | 每日 00:00 | 超過 `claim_deadline` 的 `claiming` 物品依類別轉 `overdue_pending` 或 `waiting_disposal`（見下方）；超過 `preserve_deadline` 的 `overdue_pending` 物品轉 `waiting_disposal` |
   | `start_sessions` | 每分鐘 | 到達 `start_time` 的場次內的物品，依第 6 節「物品的販售狀態」重新判斷（`pending_sale` → `selling`） |
   | `end_sessions` | 每分鐘 | 到達 `end_time` 的場次內尚無有效交易的物品，依第 6 節「物品的販售狀態」重新判斷：仍有其他未結束場次者維持 `selling` 或 `pending_sale`，否則轉 `overdue_pending` 或 `waiting_disposal` |
   | `expire_sales` | 每分鐘 | 超過 `payment_deadline` 的 `pending_payment` 交易轉 `expired`，物品依第 6 節規則處理 |
 
+- `start_sessions`、`end_sessions`、`expire_sales` 先查出候選物品或交易，再逐件在各自的 transaction 內鎖住物品（`SELECT ... FROM item WHERE item_id = %s FOR UPDATE`）、重新確認條件後更新；狀態沒有變化時不寫入 `item_status`，重複執行不產生多餘的歷程。`expire_sales` 依「物品 → 交易」的順序取得鎖，與預約、取消、確認付款相同（第 6 節 concurrent control）；若先整批 `UPDATE sales` 再處理物品，會與確認付款或取消互相 deadlock。
 - 上架時已要求場次在 `preserve_deadline` 之前開始（7.3），因此 `overdue_items` 不處理 `pending_sale`、`selling` 的物品，由 `end_sessions` 在最後一個場次結束時判斷。
+- `overdue_items` 處理超過 `claim_deadline` 的 `claiming` 物品時，依類別的 `overdue_action`：
+
+  | `overdue_action` | 未超過 `preserve_deadline` | 已超過 `preserve_deadline` |
+  | --- | --- | --- |
+  | `sell`、`pending` | `overdue_pending` | `waiting_disposal` |
+  | `discard`、`donate`、`return_to_bank`、`send_to_police` | `waiting_disposal` | `waiting_disposal` |
+
+  類別沒有 `SELL_RULE` 時視為沒有保存期限。已超過 `preserve_deadline` 的物品直接轉 `waiting_disposal`，狀態歷程只多一筆。`overdue_items` 與販售排程相同，逐件鎖住物品、重新確認後才更新。
+- `expire_tracks` 的 `expires_at`、`overdue_items` 的 `claim_deadline` 與 `preserve_deadline`，與目前時間相同即算超過。`notify_tracks` 的比對條件見第 5 節「追蹤條件的比對」。
+- 寄信：設定 `SMTP_HOST` 等環境變數時寄出，未設定時只把信件內容寫入後端 log。
 - 5 個分析 SQL：資料分析師不需登入，不提供 API，於報告與 demo 中直接執行。

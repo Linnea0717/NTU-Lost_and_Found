@@ -3,6 +3,7 @@
 啟動（repo 根目錄）：uvicorn backend.app.main:app --reload
 """
 
+import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -14,10 +15,14 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import db
+from . import db, scheduler
 from .config import REPO_ROOT, get_settings
 from .errors import ApiError, FieldErrors, validation_failed
 from .routers import (
+    admin_catalog,
+    admin_jobs,
+    admin_logs,
+    admin_users,
     auth,
     authority_items,
     authority_overdue,
@@ -26,8 +31,10 @@ from .routers import (
     catalog,
     items,
     me,
+    me_claims,
     me_sales,
     sessions,
+    tracks,
 )
 
 FRONTEND_DIR = REPO_ROOT / "frontend"
@@ -141,13 +148,33 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> JSONRespo
     return error_response(500, "INTERNAL_ERROR", "伺服器發生錯誤，請稍後再試")
 
 
+def configure_logging() -> None:
+    """uvicorn 只設定自己的 logger；讓 backend.app 的 INFO（排程處理的筆數、未設定 SMTP 時
+    的通知信內容）也印在 console。"""
+    app_logger = logging.getLogger("backend.app")
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+        app_logger.addHandler(handler)
+        app_logger.setLevel(logging.INFO)
+
+
 # lifespan：yield 之前在伺服器啟動時執行，之後在關閉時執行
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    if not get_settings().jwt_secret:
-        raise RuntimeError("JWT_SECRET 未設定：在 .env 填入任意長隨機字串（至少 32 bytes）")
+    settings = get_settings()
+    for name, value in (
+        ("JWT_SECRET", settings.jwt_secret),
+        ("CLAIM_CODE_SECRET", settings.claim_code_secret),
+    ):
+        if not value:
+            raise RuntimeError(f"{name} 未設定：在 .env 填入任意長隨機字串（至少 32 bytes）")
+    configure_logging()
     db.open_pool()
+    if settings.scheduler_enabled:
+        scheduler.start_scheduler()
     yield
+    scheduler.shutdown_scheduler()  # 等執行中的排程結束，才關閉連線池
     db.close_pool()
 
 
@@ -163,13 +190,19 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(catalog.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(me.router, prefix="/api")
+    app.include_router(me_claims.router, prefix="/api")
     app.include_router(me_sales.router, prefix="/api")
+    app.include_router(tracks.router, prefix="/api")
     app.include_router(items.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
     app.include_router(authority_items.router, prefix="/api")
     app.include_router(authority_sessions.router, prefix="/api")
     app.include_router(authority_overdue.router, prefix="/api")
     app.include_router(authority_sales.router, prefix="/api")
+    app.include_router(admin_jobs.router, prefix="/api")
+    app.include_router(admin_users.router, prefix="/api")
+    app.include_router(admin_catalog.router, prefix="/api")
+    app.include_router(admin_logs.router, prefix="/api")
     for router in extra_routers:
         app.include_router(router)
 

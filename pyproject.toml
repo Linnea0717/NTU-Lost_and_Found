@@ -6,3 +6,8 @@ filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecate
 packages = ["backend"]
 strict = true
 plugins = ["pydantic.mypy"]
+
+# APScheduler 3 沒有型別資訊
+[[tool.mypy.overrides]]
+module = ["apscheduler.*"]
+ignore_missing_imports = true

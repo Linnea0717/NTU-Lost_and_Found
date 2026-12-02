@@ -44,11 +44,13 @@ FastAPI，同時提供 `frontend/` 的靜態頁面與 `/api/*`，前後端同源
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env               # 填入 DATABASE_URL、JWT_SECRET（至少 32 bytes 的隨機字串）等設定
+cp .env.example .env               # 填入 DATABASE_URL、JWT_SECRET 與 CLAIM_CODE_SECRET（各為至少 32 bytes 的隨機字串）等設定
 uvicorn backend.app.main:app --reload
 ```
 
 開啟 http://localhost:8000/ 即為前端頁面，API 文件在 http://localhost:8000/docs。
+
+後端啟動後自動執行排程（`api.md` 第 9 節）：每分鐘執行販售排程（`start_sessions`、`end_sessions`、`expire_sales`），每日 00:00 執行 `expire_tracks`、`overdue_items`，每日 18:00 執行 `notify_tracks`；`.env` 設 `SCHEDULER_ENABLED=false` 可關閉。`notify_tracks` 在 `.env` 設定 `SMTP_*` 時寄出通知信，未設定時只把信件內容印在後端 log。Admin 可以 `POST /api/admin/jobs/{job_name}/run` 立即執行一次；`APP_ENV=local` 時可帶 `now` 假設目前時間，例如 demo 付款逾期而不必等 7 天。
 
 ### 本機資料庫
 
