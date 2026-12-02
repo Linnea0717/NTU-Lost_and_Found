@@ -412,6 +412,7 @@ SELECT COUNT(*) FROM (
 - 場次不存在時，`GET /api/sessions/{session_id}` 與商品詳情回 `404 NOT_FOUND`；物品沒有上架在此場次時，商品詳情同樣回 `404 NOT_FOUND`。
 - 商品在其他場次已被預約或售出時，`GET /api/sessions/{session_id}/items/{item_id}` 回 `404 ITEM_RESERVED_ELSEWHERE`。
 - 商品詳情不需登入；帶 token 時用來判斷 `my_sale`。token 無效、過期或帳號已停用時視為未登入，不回 `401`。
+- `GET /api/me/sales` 依 `order_time` 新到舊排列；`status` 可多選，`all` 視為不篩選，不是允許的值時回 `422 VALIDATION_FAILED`。
 - `GET /api/me/sales` 的 `meta.status_counts` 為各 `sales.status` 的筆數，例如 `{ "pending_payment": 1, "completed": 3, "cancelled": 0, "expired": 1 }`，不受 `status` 篩選影響。
 
 ```json
@@ -474,7 +475,7 @@ SELECT COUNT(*) FROM (
 { "success": false, "message": "此物品已被其他人預約", "code": "ITEM_ALREADY_RESERVED" }
 ```
 
-其他錯誤碼：`SESSION_NOT_STARTED`、`SESSION_ENDED`（`422`）。多人同時預約同一件物品時，只有一人成功，其餘收到 `409 ITEM_ALREADY_RESERVED`；同一件物品同時上架在多個場次時，不論從哪個場次預約，也只有一人成功。預約成功後物品的 `current_status` 為 `pending_payment`。
+其他錯誤碼：`SESSION_NOT_STARTED`、`SESSION_ENDED`（`422`）；場次不存在或物品沒有上架在此場次時回 `404 NOT_FOUND`。多人同時預約同一件物品時，只有一人成功，其餘收到 `409 ITEM_ALREADY_RESERVED`；同一件物品同時上架在多個場次時，不論從哪個場次預約，也只有一人成功。預約成功後物品的 `current_status` 為 `pending_payment`。
 
 ### 物品的販售狀態
 
@@ -497,6 +498,8 @@ SELECT COUNT(*) FROM (
 | Member 取消預約（`POST /api/me/sales/{sale_id}/cancel`） | `pending_payment` → `cancelled` | 依「物品的販售狀態」重新判斷 |
 | 超過 `payment_deadline` 未付款（排程 `expire_sales`） | `pending_payment` → `expired` | 依「物品的販售狀態」重新判斷 |
 
+取消只限自己的 `pending_payment` 交易：交易不存在回 `404 NOT_FOUND`，不是自己的交易回 `403 FORBIDDEN`，其他狀態回 `409 INVALID_SALE_STATUS`。成功時回傳取消後的 `Sale`。
+
 例如交易取消時，若物品所在的場次仍在進行，物品回到 `selling` 並可再被預約；若所有場次都已結束，則依 `preserve_deadline` 轉為 `overdue_pending` 或 `waiting_disposal`。已有 `pending_payment` 交易的物品不受場次結束影響，交易依原 `payment_deadline` 繼續處理。
 
 ### concurrent control
@@ -504,10 +507,10 @@ SELECT COUNT(*) FROM (
 預約在同一個 transaction 內進行：
 
 1. `SELECT ... FROM item WHERE item_id = %s FOR UPDATE` 鎖住該物品，同一物品的其他預約在此等待。
-2. 確認場次進行中、物品上架在此場次，且 `current_status = 'selling'`；不符時回 `409 ITEM_ALREADY_RESERVED`（或場次未開始、已結束的 `422`）。
+2. 確認場次進行中、物品上架在此場次，再依「物品的販售狀態」重新判斷物品狀態，須為 `selling`；不符時回 `409 ITEM_ALREADY_RESERVED`（或場次未開始、已結束的 `422`）。先重新判斷是因為排程 `start_sessions` 每分鐘執行，場次剛開始時物品可能仍是 `pending_sale`。
 3. INSERT `SALES`，物品轉為 `pending_payment`，commit 後釋放鎖。
 
-後到的請求在步驟 1 等到鎖之後，會讀到已更新的 `pending_payment`，因此收到 `409`。鎖定的單位是物品而非 `(item_id, session_id)`，所以物品同時上架在多個場次時一樣只有一人成功。`GET /api/sessions/{id}` 與商品詳情每次回傳當下的 `availability`；前端可在收到 `409` 後重新取得，或定時 polling 更新畫面。
+後到的請求在步驟 1 等到鎖之後，會讀到已更新的 `pending_payment`，因此收到 `409`。`sales` 建有 partial unique index `sales_one_active_per_item`（`docs/index-proposal.md`）時，它是 DB 層的最後防線：INSERT 撞到此 index 同樣回 `409 ITEM_ALREADY_RESERVED`。取消預約同樣先鎖住物品，再改交易狀態並重新判斷物品狀態。鎖定的單位是物品而非 `(item_id, session_id)`，所以物品同時上架在多個場次時一樣只有一人成功。`GET /api/sessions/{id}` 與商品詳情每次回傳當下的 `availability`；前端可在收到 `409` 後重新取得，或定時 polling 更新畫面。
 
 ## 7. Authority 管理
 

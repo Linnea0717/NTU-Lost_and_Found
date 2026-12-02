@@ -12,6 +12,7 @@ CREATE UNIQUE INDEX sales_one_active_per_item
 
 - 用途：同一件物品在任一時刻最多一筆 `pending_payment` 或 `completed` 交易。物品可同時上架多個場次，因此以 `item_id` 為單位，不能用 `(item_id, session_id)`。
 - 後端目前只以 `SELECT ... FROM item WHERE item_id = %s FOR UPDATE` 保證；此 index 是 DB 層的最後防線，建立後報告 3.4 可同時說明 row lock 與 constraint 兩種機制。
+- 後端以 index 名稱 `sales_one_active_per_item` 辨識此違反並回 `409 ITEM_ALREADY_RESERVED`，建立時請沿用此名稱。
 - 建立前先確認既有資料沒有違反（目前 `sales` 只有 1 筆）。
 
 ## 效能：遺失物查詢
