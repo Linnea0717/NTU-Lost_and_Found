@@ -1,4 +1,4 @@
-"""販售場次（公開瀏覽）：api.md 第 6 節的場次列表、場次詳情、販售商品詳情。"""
+"""販售場次（公開瀏覽）與搶購預約：api.md 第 6 節的場次列表、場次詳情、販售商品詳情、預約。"""
 
 from typing import Annotated, Any
 
@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, Query
 from psycopg.rows import DictRow
 
 from .. import db, formats
-from ..auth import optional_user
+from ..auth import optional_user, require_role
 from ..errors import ApiError
 from ..item_search import strip_or_none
 from ..pagination import PageParams, page_params
 from ..responses import ok, ok_page
-from ..sales import fetch_active_sale
+from ..sales import fetch_active_sale, fetch_sale, reserve
 from ..sessions import (
     Phase,
     fetch_selling_item,
@@ -67,3 +67,15 @@ def get_selling_item(
             else None
         )
     return ok(formats.selling_item_detail(item, session, my_sale))
+
+
+@router.post("/{session_id}/items/{item_id}/reserve", status_code=201)
+def reserve_item(
+    session_id: str, item_id: str, user: DictRow = Depends(require_role("member"))
+) -> dict[str, Any]:
+    """搶購預約：同一件物品同時有多人預約時只有一人成功，其餘回 409（sales.reserve）。"""
+    with db.transaction() as cur:
+        sale_id = reserve(cur, session_id, item_id, user["user_id"])
+        sale = fetch_sale(cur, sale_id)
+    assert sale is not None
+    return ok(formats.sale(sale))
