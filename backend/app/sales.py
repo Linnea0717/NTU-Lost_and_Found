@@ -34,6 +34,9 @@ SaleStatusParam = Literal[SaleStatus, "all"]
 # 防止同一物品有兩筆有效交易的 partial unique index（docs/index-proposal.md）
 ACTIVE_SALE_INDEX = "sales_one_active_per_item"
 
+# 付款期限：預約成立後 7 天。查詢須以 sa 為 sales
+PAYMENT_DEADLINE = sql.SQL("sa.order_time + INTERVAL '7 days'")
+
 SALE_COLUMNS = sql.SQL(
     """
     sa.sale_id, sa.item_id, sa.session_id, s.start_time, s.end_time,
@@ -41,10 +44,10 @@ SALE_COLUMNS = sql.SQL(
     i.type_id, t.name AS type_name,
     s.authority_id, au.user_name AS authority_name,
     a.building_id AS authority_building_id, ab.name AS authority_building_name,
-    sa.order_time, sa.order_time + INTERVAL '7 days' AS payment_deadline,
+    sa.order_time, {payment_deadline} AS payment_deadline,
     sa.pickup_time, sa.status
     """
-)
+).format(payment_deadline=PAYMENT_DEADLINE)
 
 SALE_FROM = sql.SQL(
     """
@@ -242,11 +245,38 @@ def reserve(cur: Cursor[DictRow], session_id: str, item_id: str, buyer_user_id: 
     return sale_id
 
 
+def lock_pending_sale(cur: Cursor[DictRow], sale_id: str, invalid_status_message: str) -> None:
+    """鎖住交易列（FOR UPDATE），確認它仍是 pending_payment 且未超過付款期限。
+
+    呼叫端須已鎖住物品（「物品 → 交易」的鎖定順序）。不是 pending_payment 回
+    409 INVALID_SALE_STATUS（訊息為 invalid_status_message）；已超過 payment_deadline 但排程
+    expire_sales 尚未轉為 expired 時回 409 PAYMENT_DEADLINE_PASSED，交易留給排程處理。
+    """
+    cur.execute(
+        sql.SQL(
+            """
+            SELECT sa.status, now() >= {payment_deadline} AS deadline_passed
+            FROM sales AS sa
+            WHERE sa.sale_id = %s
+            FOR UPDATE
+            """
+        ).format(payment_deadline=PAYMENT_DEADLINE),
+        (sale_id,),
+    )
+    sale = cur.fetchone()
+    assert sale is not None  # 呼叫端已確認交易存在，交易不會被刪除
+    if sale["status"] != "pending_payment":
+        raise ApiError(409, "INVALID_SALE_STATUS", invalid_status_message)
+    if sale["deadline_passed"]:
+        raise ApiError(409, "PAYMENT_DEADLINE_PASSED", "已超過付款期限")
+
+
 def cancel(cur: Cursor[DictRow], sale_id: str, buyer_user_id: str) -> None:
     """取消買家自己的 pending_payment 交易，並重新推導物品狀態。
 
-    不存在回 404；不是自己的交易回 403；不是 pending_payment 回 409 INVALID_SALE_STATUS。
-    先鎖物品再讀交易狀態（與預約、確認付款同一把鎖），避免與確認付款或逾期同時改到同一筆交易。
+    不存在回 404；不是自己的交易回 403；不是 pending_payment 回 409 INVALID_SALE_STATUS；
+    超過付款期限回 409 PAYMENT_DEADLINE_PASSED。先鎖物品、再鎖交易列（與預約、確認付款
+    同一把鎖），避免與確認付款或逾期同時改到同一筆交易。
     """
     cur.execute("SELECT item_id, buyer_user_id FROM sales WHERE sale_id = %s", (sale_id,))
     sale = cur.fetchone()
@@ -256,15 +286,8 @@ def cancel(cur: Cursor[DictRow], sale_id: str, buyer_user_id: str) -> None:
         raise ApiError(403, "FORBIDDEN", "沒有權限")
 
     lock_item(cur, sale["item_id"])
-    cur.execute(
-        """
-        UPDATE sales SET status = 'cancelled'
-        WHERE sale_id = %s AND status = 'pending_payment'
-        """,
-        (sale_id,),
-    )
-    if cur.rowcount == 0:
-        raise ApiError(409, "INVALID_SALE_STATUS", "只能取消待付款的預約")
+    lock_pending_sale(cur, sale_id, "只能取消待付款的預約")
+    cur.execute("UPDATE sales SET status = 'cancelled' WHERE sale_id = %s", (sale_id,))
     derive_sale_flow_status(cur, sale["item_id"])
 
 
@@ -294,21 +317,14 @@ def fetch_owned_sale(cur: Cursor[DictRow], sale_id: str, authority_id: str) -> D
 def confirm_payment(cur: Cursor[DictRow], sale_id: str, authority_id: str) -> None:
     """確認付款：交易 pending_payment → completed，物品 pending_payment → sold。
 
-    與取消、預約相同，先鎖住物品；交易狀態以 UPDATE ... WHERE status = 'pending_payment'
-    一次完成檢查與變更（UPDATE 同時鎖住交易列）。確認付款與 Member 取消同時發生時，
-    後取得鎖的一方讀到已變更的狀態，UPDATE 0 筆而回 409 INVALID_SALE_STATUS。
+    與取消、預約相同，先鎖住物品、再鎖交易列。確認付款與 Member 取消同時發生時，
+    後取得鎖的一方讀到已變更的狀態而回 409 INVALID_SALE_STATUS。超過付款期限回
+    409 PAYMENT_DEADLINE_PASSED。
     """
     sale = fetch_owned_sale(cur, sale_id, authority_id)
     lock_item(cur, sale["item_id"])
-    cur.execute(
-        """
-        UPDATE sales SET status = 'completed'
-        WHERE sale_id = %s AND status = 'pending_payment'
-        """,
-        (sale_id,),
-    )
-    if cur.rowcount == 0:
-        raise ApiError(409, "INVALID_SALE_STATUS", "只能確認待付款的交易")
+    lock_pending_sale(cur, sale_id, "只能確認待付款的交易")
+    cur.execute("UPDATE sales SET status = 'completed' WHERE sale_id = %s", (sale_id,))
     change_status(cur, sale["item_id"], "sold")
 
 

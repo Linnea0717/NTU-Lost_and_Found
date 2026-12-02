@@ -271,3 +271,23 @@ def test_list_sales_rejects_other_session_and_bad_params(
     assert_error(list_sales(client, neighbor, session_id=ongoing), 403, "FORBIDDEN")
     assert_error(list_sales(client, owner, session_id="SESSION00000"), 404, "NOT_FOUND")
     assert_error(list_sales(client, owner, status="sold"), 422, "VALIDATION_FAILED")
+
+
+def test_confirm_payment_rejected_after_payment_deadline(
+    client: TestClient,
+    owner: dict[str, str],
+    created: Created,
+    test_db: psycopg.Connection[Any],
+    ongoing: str,
+) -> None:
+    """超過 payment_deadline、排程 expire_sales 尚未執行：不能確認付款，交易與物品維持原狀。"""
+    sale, _, _ = reserve_new_item(client, owner, created, test_db, ongoing)
+    test_db.execute(
+        "UPDATE sales SET order_time = now() - INTERVAL '7 days 1 minute' WHERE sale_id = %s",
+        (sale["sale_id"],),
+    )
+
+    assert_error(post_confirm(client, owner, sale["sale_id"]), 409, "PAYMENT_DEADLINE_PASSED")
+    row = test_db.execute("SELECT status FROM sales WHERE sale_id = %s", (sale["sale_id"],)).fetchone()
+    assert row == ("pending_payment",)
+    assert current_status(test_db, sale["item_id"]) == "pending_payment"

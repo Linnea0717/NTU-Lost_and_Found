@@ -464,3 +464,24 @@ def test_cancel_only_own_pending_sale(
 
     test_db.execute("UPDATE sales SET status = 'completed' WHERE sale_id = %s", (sale["sale_id"],))
     assert_error(post_cancel(client, buyer, sale["sale_id"]), 409, "INVALID_SALE_STATUS")
+
+
+def test_cancel_rejected_after_payment_deadline(
+    client: TestClient,
+    owner: dict[str, str],
+    created: Created,
+    test_db: psycopg.Connection[Any],
+    ongoing: str,
+) -> None:
+    """超過 payment_deadline 的交易由排程 expire_sales 轉為 expired，不能再取消。"""
+    item_id = selling_item(client, owner, created, test_db, ongoing)
+    _, buyer = new_member(client)
+    sale = reserved_sale(client, buyer, ongoing, item_id)
+    test_db.execute(
+        "UPDATE sales SET order_time = now() - INTERVAL '7 days 1 minute' WHERE sale_id = %s",
+        (sale["sale_id"],),
+    )
+
+    assert_error(post_cancel(client, buyer, sale["sale_id"]), 409, "PAYMENT_DEADLINE_PASSED")
+    assert active_sales(test_db, item_id) == [sale["sale_id"]]
+    assert current_status(test_db, item_id) == "pending_payment"
