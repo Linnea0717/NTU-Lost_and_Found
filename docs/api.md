@@ -617,6 +617,15 @@ SELECT COUNT(*) FROM (
 
 照片由後端代傳。前端以 multipart 把檔案送到上面的 `photo` endpoint，後端依路徑規則 `<session_id>/<item_id>.<副檔名>` 上傳到 Cloudflare R2，並寫入 `SELLING_ITEM.photo_url`。R2 金鑰只存在後端。檔案類型限 jpg、png、webp，大小上限 5 MB。
 
+- 檔案類型依檔案內容判斷，不依檔名或 `Content-Type`；副檔名由類型決定（`jpg`、`png`、`webp`）。類型不符或超過 5 MB 時回 `422 VALIDATION_FAILED`，`errors.photo` 說明原因。
+- 替換照片時，新照片副檔名不同則刪除舊物件；副檔名相同則覆寫同一物件，`photo_url` 不變。前端顯示替換後的照片時，可在網址後加上查詢參數避免瀏覽器快取。
+- 權限與場次限制同其他上架商品操作：非自己的場次回 `403`，場次開始後回 `409 SESSION_LOCKED`，此場次沒有該商品回 `404`。
+
+| HTTP status | `code` | 發生情境 |
+| --- | --- | --- |
+| `502` | `PHOTO_UPLOAD_FAILED` | 上傳到 R2 失敗；`photo_url` 維持原值，可重新上傳 |
+| `503` | `PHOTO_STORAGE_UNAVAILABLE` | 後端未設定 R2 |
+
 ### 7.4 交易
 
 | Method | Path | 用途 | Request | 回傳 `data` |

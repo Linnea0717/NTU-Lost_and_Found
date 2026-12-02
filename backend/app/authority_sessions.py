@@ -150,6 +150,22 @@ def is_listed(cur: Cursor[DictRow], session_id: str, item_id: str) -> bool:
     return bool(row["e"])
 
 
+def fetch_listing_photo_url(cur: Cursor[DictRow], session_id: str, item_id: str) -> str | None:
+    """上架商品目前的 photo_url；此場次沒有這件商品時 404。
+
+    呼叫端已鎖住場次，同一場次的其他寫入在場次鎖等待，此處不另外鎖 selling_item。
+    """
+    cur.execute(
+        "SELECT photo_url FROM selling_item WHERE session_id = %s AND item_id = %s",
+        (session_id, item_id),
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise listing_not_found()
+    url: str | None = row["photo_url"]
+    return url
+
+
 def lock_session_items(cur: Cursor[DictRow], session_id: str) -> list[str]:
     """鎖住場次內所有上架的物品（依 item_id 順序），回傳 item_id 清單。"""
     cur.execute(

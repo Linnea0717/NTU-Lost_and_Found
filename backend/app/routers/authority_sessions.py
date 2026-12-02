@@ -3,12 +3,13 @@
 只接受 role = authority；每個場次只有建立它的 Authority 可以查看與操作。場次開始後
 （start_time ≤ now()）不能再修改時間、刪除、上下架或修改刊登，回 409 SESSION_LOCKED。
 上架、下架與刪除場次後，以 derive_sale_flow_status() 重新推導物品狀態（api.md 第 6 節）。
-照片上傳（PUT .../photo）另見 ticket 07。
+照片上傳（PUT .../photo）由後端代傳到 R2，見 upload_photo。
 """
 
+import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile
 from psycopg import Cursor
 from psycopg.rows import DictRow
 from pydantic import BaseModel
@@ -19,6 +20,7 @@ from ..authority_items import check_owner
 from ..authority_sessions import (
     LISTABLE_STATUSES,
     check_session_owner,
+    fetch_listing_photo_url,
     fetch_sell_terms,
     fetch_session_owner,
     check_session_times,
@@ -36,9 +38,13 @@ from ..fields import Price, SellingName
 from ..ids import next_id
 from ..item_status import derive_sale_flow_status, lock_item, require_status
 from ..pagination import PageParams, page_params
+from ..photos import own_photo_key, photo_key, read_photo
 from ..responses import ok, ok_page
 from ..sessions import Phase, fetch_selling_item, search_sessions
+from ..storage import PhotoStorage, StorageError, get_photo_storage
 from ..timezone import TaipeiDatetime
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/authority/sessions", tags=["authority sessions"])
 
@@ -202,6 +208,47 @@ def update_listing(
         if cur.rowcount == 0:
             raise listing_not_found()
         data = selling_item_summary(cur, session_id, item_id)
+    return ok(data)
+
+
+@router.put("/{session_id}/items/{item_id}/photo")
+def upload_photo(
+    session_id: str,
+    item_id: str,
+    photo: UploadFile,
+    user: DictRow = Depends(require_authority),
+    storage: PhotoStorage = Depends(get_photo_storage),
+) -> dict[str, Any]:
+    """上傳或替換商品照片：上傳到 R2 的 <session_id>/<item_id>.<副檔名>，再寫入 photo_url。
+
+    檔案先在 transaction 外檢查（422），再鎖場次檢查權限與 SESSION_LOCKED。R2 上傳在
+    transaction 內進行，失敗時 rollback、photo_url 不變，回 502 PHOTO_UPLOAD_FAILED。
+    副檔名不同的舊物件在寫入 photo_url 後、仍持有場次鎖時刪除，避免與同一商品的另一次替換
+    交錯而刪到對方剛上傳的物件；刪除失敗只留下孤立檔案，不影響回應。
+    """
+    image = read_photo(photo.file)
+    key = photo_key(session_id, item_id, image.extension)
+    with db.transaction() as cur:
+        session = check_session_owner(lock_session(cur, session_id), user)
+        require_not_started(session)
+        old_url = fetch_listing_photo_url(cur, session_id, item_id)
+        try:
+            url = storage.upload(key, image.data, image.content_type)
+        except StorageError as exc:
+            logger.warning("photo upload failed: %s", key, exc_info=True)
+            raise ApiError(502, "PHOTO_UPLOAD_FAILED", "照片上傳失敗，請稍後再試") from exc
+        cur.execute(
+            "UPDATE selling_item SET photo_url = %s WHERE session_id = %s AND item_id = %s",
+            (url, session_id, item_id),
+        )
+        data = selling_item_summary(cur, session_id, item_id)
+
+        old_key = own_photo_key(storage, old_url, session_id, item_id)
+        if old_key is not None and old_key != key:
+            try:
+                storage.delete(old_key)
+            except StorageError:
+                logger.warning("old photo delete failed, orphan left: %s", old_key, exc_info=True)
     return ok(data)
 
 
