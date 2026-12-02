@@ -101,6 +101,25 @@ def authority_item_detail(
     }
 
 
+def overdue_item(row: DictRow, active_sessions: list[DictRow]) -> Json:
+    """OverdueItem：row 的欄位見 overdue.SELLABLE_COLUMNS；active_sessions 為已上架且尚未結束的場次。"""
+    return {
+        **item_summary(row),
+        "overdue_action": row["overdue_action"],
+        "preserve_deadline": row["preserve_deadline"],
+        "active_sessions": [session_ref(r) for r in active_sessions],
+    }
+
+
+def disposal_item(row: DictRow) -> Json:
+    """DisposalItem：row 的欄位見 overdue.DISPOSAL_COLUMNS。"""
+    return {
+        **item_summary(row),
+        "overdue_action": row["overdue_action"],
+        "waiting_since": row["waiting_since"],
+    }
+
+
 def reclaimed_info(row: DictRow) -> Json:
     """ReclaimedInfo：item_reclaimed 除 item_id 以外的欄位。"""
     return {

@@ -134,19 +134,30 @@ def fetch_session(cur: Cursor[DictRow], session_id: str) -> DictRow | None:
     return cur.fetchone()
 
 
-def list_selling_items(cur: Cursor[DictRow], session_id: str) -> list[DictRow]:
-    """場次的公開商品列表：排除在其他場次已被預約或售出的物品，依 item_id 排序。"""
+def list_selling_items(
+    cur: Cursor[DictRow], session_id: str, include_reserved_elsewhere: bool = False
+) -> list[DictRow]:
+    """場次的商品列表，依 item_id 排序。
+
+    公開端排除在其他場次已被預約或售出的物品；Authority 的場次管理頁
+    （include_reserved_elsewhere=True）列出所有上架的物品。
+    """
+    visible = (
+        sql.SQL("")
+        if include_reserved_elsewhere
+        else sql.SQL("AND NOT {}").format(RESERVED_ELSEWHERE)
+    )
     cur.execute(
         sql.SQL(
             """
             SELECT {columns} {from_}
-            WHERE si.session_id = %s AND NOT {reserved_elsewhere}
+            WHERE si.session_id = %s {visible}
             ORDER BY si.item_id
             """
         ).format(
             columns=SELLING_ITEM_COLUMNS,
             from_=SELLING_ITEM_FROM,
-            reserved_elsewhere=RESERVED_ELSEWHERE,
+            visible=visible,
         ),
         (session_id,),
     )

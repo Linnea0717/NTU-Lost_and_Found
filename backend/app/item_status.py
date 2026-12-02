@@ -7,12 +7,17 @@
 
 change_status() 的兩個 SQL 在呼叫端的同一個 transaction 內執行：任一步失敗、
 或 transaction 之後的步驟失敗時，item_status 與 current_status 都不寫入。
+
+販售流程中的物品（上架、下架、刪除場次、取消預約、排程）不直接指定新狀態，
+而是鎖住物品、改完上架或交易資料後呼叫 derive_sale_flow_status()，依 api.md 第 6 節
+「物品的販售狀態」重新推導，各處規則因此一致。
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from psycopg import Cursor
+from psycopg import Cursor, sql
 from psycopg.rows import DictRow
 
 from .errors import ApiError
@@ -66,3 +71,119 @@ def require_status(item: DictRow, *allowed: ItemStatus) -> None:
     """
     if item["current_status"] not in allowed:
         raise ApiError(409, "INVALID_ITEM_STATUS", "物品目前的狀態不允許此操作")
+
+
+# ---------- 販售流程的狀態推導 ----------
+
+# 保存期限：record_time + 類別的 max_preserve_days。查詢須以 i 為 item、sr 為
+# LEFT JOIN 的 sell_rule；類別沒有 sell_rule 時為 NULL
+PRESERVE_DEADLINE = sql.SQL("i.record_time + sr.max_preserve_days * INTERVAL '1 day'")
+
+# 不屬於販售流程的狀態：招領中、已領回、已處置的物品不由上架場次決定狀態
+OUTSIDE_SALE_FLOW: tuple[ItemStatus, ...] = ("claiming", "reclaimed", "disposed")
+
+
+@dataclass(frozen=True)
+class SaleFlowFacts:
+    """推導販售狀態需要的資料，由 fetch_sale_flow_facts() 從 DB 查出。"""
+
+    has_pending_payment: bool
+    has_completed: bool
+    # 此物品所有上架場次的 (start_time, end_time)，含已結束的場次
+    session_windows: tuple[tuple[datetime, datetime], ...]
+    # 類別沒有 sell_rule 時為 None，視為沒有保存期限
+    preserve_deadline: datetime | None
+
+
+def decide_sale_flow_status(facts: SaleFlowFacts, now: datetime) -> ItemStatus:
+    """純函式：依有效交易、上架場次與保存期限決定物品狀態（不查 DB，方便單元測試）。
+
+    1. 有 pending_payment 交易 → pending_payment；有 completed 交易 → sold
+    2. 有進行中的場次（start_time ≤ now < end_time）→ selling
+    3. 有尚未開始的場次（now < start_time）→ pending_sale
+    4. 都沒有：未超過 preserve_deadline → overdue_pending，否則 → waiting_disposal
+    """
+    if facts.has_pending_payment:
+        return "pending_payment"
+    if facts.has_completed:
+        return "sold"
+    # any(...)：任一場次符合條件即為 True
+    if any(start <= now < end for start, end in facts.session_windows):
+        return "selling"
+    # _ 表示不使用的值（此處為 end_time）
+    if any(now < start for start, _ in facts.session_windows):
+        return "pending_sale"
+    if facts.preserve_deadline is None or now < facts.preserve_deadline:
+        return "overdue_pending"
+    return "waiting_disposal"
+
+
+def fetch_sale_flow_facts(
+    cur: Cursor[DictRow], item_id: str, now: datetime | None = None
+) -> tuple[ItemStatus, SaleFlowFacts, datetime]:
+    """查出物品目前的狀態、推導所需的資料，以及判斷用的現在時間。
+
+    now 為 None 時使用 DB 的 now()（transaction 開始的時間），與 SESSION_LOCKED 等檢查一致；
+    排程手動觸發時可傳入假設的時間。
+    """
+    cur.execute(
+        sql.SQL(
+            """
+        SELECT i.current_status,
+               EXISTS (
+                   SELECT 1 FROM sales AS sa
+                   WHERE sa.item_id = i.item_id AND sa.status = 'pending_payment'
+               ) AS has_pending_payment,
+               EXISTS (
+                   SELECT 1 FROM sales AS sa
+                   WHERE sa.item_id = i.item_id AND sa.status = 'completed'
+               ) AS has_completed,
+               {preserve_deadline} AS preserve_deadline,
+               COALESCE(%s::timestamptz, now()) AS now
+        FROM item AS i
+        LEFT JOIN sell_rule AS sr ON sr.type_id = i.type_id
+        WHERE i.item_id = %s
+        """
+        ).format(preserve_deadline=PRESERVE_DEADLINE),
+        (now, item_id),
+    )
+    row = cur.fetchone()
+    assert row is not None  # 呼叫端已鎖住此物品，物品一定存在
+
+    cur.execute(
+        """
+        SELECT s.start_time, s.end_time
+        FROM selling_item AS si
+        JOIN selling_session AS s ON s.session_id = si.session_id
+        WHERE si.item_id = %s
+        """,
+        (item_id,),
+    )
+    # 每個場次轉成 (start_time, end_time)，再收成 tuple
+    windows = tuple((r["start_time"], r["end_time"]) for r in cur.fetchall())
+
+    facts = SaleFlowFacts(
+        has_pending_payment=row["has_pending_payment"],
+        has_completed=row["has_completed"],
+        session_windows=windows,
+        preserve_deadline=row["preserve_deadline"],
+    )
+    return row["current_status"], facts, row["now"]
+
+
+def derive_sale_flow_status(
+    cur: Cursor[DictRow], item_id: str, now: datetime | None = None
+) -> ItemStatus:
+    """重新推導販售流程中物品的狀態，有變才經 change_status() 寫入；回傳推導後的狀態。
+
+    呼叫端須已鎖住物品（lock_item），並在同一個 transaction 內先完成上架、下架或交易的變更。
+    物品不在販售流程中（OUTSIDE_SALE_FLOW）時不變更，回傳目前的狀態。
+    """
+    current, facts, at = fetch_sale_flow_facts(cur, item_id, now)
+    if current in OUTSIDE_SALE_FLOW:
+        return current
+    derived = decide_sale_flow_status(facts, at)
+    if derived != current:
+        # 傳入 now 時（排程假設的時間），歷程也記在該時間；否則記執行當下的時間
+        change_status(cur, item_id, derived, at=now)
+    return derived

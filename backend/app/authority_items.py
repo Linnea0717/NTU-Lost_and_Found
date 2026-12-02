@@ -9,6 +9,7 @@ from psycopg.rows import DictRow
 from . import formats
 from .errors import ApiError, FieldErrors, validation_failed
 from .item_search import ITEM_FROM, SUMMARY_COLUMNS
+from .item_status import PRESERVE_DEADLINE
 
 
 def check_owner(item: DictRow | None, user: DictRow) -> DictRow:
@@ -26,12 +27,12 @@ def fetch_detail_row(cur: Cursor[DictRow], item_id: str) -> DictRow | None:
         sql.SQL(
             """
             SELECT {columns}, i.description, i.location_description,
-                   i.record_time + sr.max_preserve_days * INTERVAL '1 day' AS preserve_deadline
+                   {preserve_deadline} AS preserve_deadline
             {from_}
             LEFT JOIN sell_rule AS sr ON sr.type_id = i.type_id
             WHERE i.item_id = %s
             """
-        ).format(columns=SUMMARY_COLUMNS, from_=ITEM_FROM),
+        ).format(columns=SUMMARY_COLUMNS, from_=ITEM_FROM, preserve_deadline=PRESERVE_DEADLINE),
         (item_id,),
     )
     return cur.fetchone()
