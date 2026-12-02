@@ -25,6 +25,68 @@ CREATE UNIQUE INDEX sales_one_active_per_item
 | `item_colors (color_id, item_id)` | 顏色篩選（PK 是 `(item_id, color_id)`，無法以顏色開頭查） |
 | `pg_trgm` GIN：`item.name`、`item.description`、`item.location_description` | 關鍵字 `ILIKE '%傘%'`。中文關鍵字常只有 1～2 字，`pg_trgm` 對 3 字以下幾乎無效，可與 `pg_bigm` 比較 |
 
+查詢的 SQL 由 `backend/app/item_search.py` 組成：`SUMMARY_COLUMNS`、`ITEM_FROM` 加上 `where_clause()` 產生的條件，再由 `pagination.fetch_page()` 執行 COUNT 與分頁兩句。以前端預設條件（`status=claiming`、依登錄時間排序、第 1 頁）為例：
+
+```sql
+-- 分頁的總筆數，最多數到 1001
+SELECT COUNT(*) AS n FROM (
+  SELECT 1
+  FROM item AS i
+  LEFT JOIN type AS t ON t.type_id = i.type_id
+  LEFT JOIN building AS fb ON fb.building_id = i.found_building_id
+  LEFT JOIN authorities AS a ON a.user_id = i.authority_id
+  LEFT JOIN users AS au ON au.user_id = i.authority_id
+  LEFT JOIN building AS ab ON ab.building_id = a.building_id
+  WHERE i.current_status = ANY('{claiming}')
+  LIMIT 1001
+) AS t;
+
+-- 一頁的 ItemSummary
+SELECT i.item_id, i.name,
+       i.type_id, t.name AS type_name,
+       ARRAY(
+         SELECT c.color_name
+         FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
+         WHERE ic.item_id = i.item_id
+         ORDER BY c.color_id
+       ) AS colors,
+       i.found_time, i.record_time,
+       i.found_building_id, fb.name AS found_building_name, i.found_floor,
+       i.authority_id, au.user_name AS authority_name,
+       a.building_id AS authority_building_id, ab.name AS authority_building_name,
+       i.current_status,
+       i.record_time + t.max_claim_days * INTERVAL '1 day' AS claim_deadline
+FROM item AS i
+LEFT JOIN type AS t ON t.type_id = i.type_id
+LEFT JOIN building AS fb ON fb.building_id = i.found_building_id
+LEFT JOIN authorities AS a ON a.user_id = i.authority_id
+LEFT JOIN users AS au ON au.user_id = i.authority_id
+LEFT JOIN building AS ab ON ab.building_id = a.building_id
+WHERE i.current_status = ANY('{claiming}')
+ORDER BY i.record_time DESC, i.item_id DESC
+LIMIT 20 OFFSET 0;
+```
+
+其他條件依序以 `AND` 加在 `WHERE` 之後：
+
+| 參數 | 條件 |
+| --- | --- |
+| `q` | `(i.name ILIKE $1 OR i.description ILIKE $1 OR i.location_description ILIKE $1 OR t.name ILIKE $1)`，`$1` 為跳脫後的 `'%關鍵字%'` |
+| `type_id` | `i.type_id = ANY($1)` |
+| `building_id` | `i.found_building_id = ANY($1)` |
+| `status` | `i.current_status = ANY($1)` |
+| `floor` | `upper(i.found_floor) = upper($1)` |
+| `found_from` | `i.found_time >= $1`，`$1` 為該日臺北時間 00:00 |
+| `found_to` | `i.found_time < $1`，`$1` 為隔日臺北時間 00:00 |
+| `color` | `EXISTS (SELECT 1 FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id WHERE ic.item_id = i.item_id AND c.color_name = ANY($1))` |
+
+2026-12-02 在本機資料庫（17,152 件，無上表 index）以 `EXPLAIN ANALYZE` 觀察：
+
+- 分頁的 COUNT：`ITEM_FROM` 以 `LEFT JOIN` 連接 `type`、`building`、`authorities`、`users`。WHERE 沒有用到的表，planner 會移除其 JOIN，COUNT 只掃描 `item`；帶 `q` 時另外保留 `type`（比對 `type.name`）。
+- `item` 一律 Seq Scan；排序以 top-N heapsort 在篩選後的全部列上進行，取 20 筆前先完成五張表的 JOIN。建立 `(current_status, record_time DESC, item_id DESC)` 後應可依 index 順序讀取、取滿 20 筆即停止，尚待建立後以 `EXPLAIN` 驗證。
+- 顏色篩選以 `EXISTS` 寫成，planner 改寫為 semi join：掃描全部 `item_colors` 後以 `item_pkey` 回查物品，`item_colors (color_id, item_id)` 可省去全表掃描。
+- 三種條件組合（`claiming`；`claiming` 加關鍵字；`claiming` 加建築物與顏色）執行時間皆在 15 ms 以內。
+
 ## 效能：Authority 管理
 
 | index | 對應查詢 |
