@@ -5,3 +5,5 @@ psycopg[binary,pool]
 pydantic-settings
 bcrypt
 PyJWT
+boto3
+python-multipart
