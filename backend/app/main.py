@@ -21,6 +21,7 @@ from .routers import (
     auth,
     authority_items,
     authority_overdue,
+    authority_sales,
     authority_sessions,
     catalog,
     items,
@@ -168,6 +169,7 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(authority_items.router, prefix="/api")
     app.include_router(authority_sessions.router, prefix="/api")
     app.include_router(authority_overdue.router, prefix="/api")
+    app.include_router(authority_sales.router, prefix="/api")
     for router in extra_routers:
         app.include_router(router)
 

@@ -111,14 +111,9 @@ def check_references(
 
     # dict.fromkeys 去除重複並保留順序
     names = list(dict.fromkeys(colors))
-    # color.color_name 在 Supabase 上沒有 UNIQUE：名稱重複時取最小的 color_id
+    # color.color_name 為 UNIQUE，每個名稱至多對應一個 color_id
     cur.execute(
-        """
-        SELECT color_name, MIN(color_id) AS color_id
-        FROM color
-        WHERE color_name = ANY(%s)
-        GROUP BY color_name
-        """,
+        "SELECT color_name, color_id FROM color WHERE color_name = ANY(%s)",
         (names,),
     )
     found = {r["color_name"]: r["color_id"] for r in cur.fetchall()}

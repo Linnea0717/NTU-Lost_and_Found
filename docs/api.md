@@ -500,6 +500,8 @@ SELECT COUNT(*) FROM (
 
 取消只限自己的 `pending_payment` 交易：交易不存在回 `404 NOT_FOUND`，不是自己的交易回 `403 FORBIDDEN`，其他狀態回 `409 INVALID_SALE_STATUS`。成功時回傳取消後的 `Sale`。
 
+已超過 `payment_deadline` 的 `pending_payment` 交易不能再取消或確認付款，回 `409 PAYMENT_DEADLINE_PASSED`（「已超過付款期限」）；交易維持 `pending_payment`，由排程 `expire_sales` 轉為 `expired`。
+
 例如交易取消時，若物品所在的場次仍在進行，物品回到 `selling` 並可再被預約；若所有場次都已結束，則依 `preserve_deadline` 轉為 `overdue_pending` 或 `waiting_disposal`。已有 `pending_payment` 交易的物品不受場次結束影響，交易依原 `payment_deadline` 繼續處理。
 
 ### concurrent control
@@ -637,8 +639,11 @@ SELECT COUNT(*) FROM (
 | POST | `/api/authority/sales/{sale_id}/confirm-payment` | 交易管理頁：確認付款，交易轉為 `completed`、物品轉為 `sold` | — | `AuthoritySale` |
 | POST | `/api/authority/sales/{sale_id}/pickup` | 交易管理頁：登記取貨時間 | — | `AuthoritySale` |
 
-- 確認付款只限 `pending_payment` 的交易；登記取貨只限 `completed` 且尚未登記取貨（`pickup_time` 為 `null`）的交易，否則回 `409 INVALID_SALE_STATUS`。
+- `GET /api/authority/sales` 依 `order_time` 新到舊排列；`status` 的用法同 `GET /api/me/sales`（可多選，`all` 視為不篩選）。`session_id` 的場次不存在時回 `404 NOT_FOUND`，不是自己的場次時回 `403 FORBIDDEN`。
 - `meta.status_counts` 的格式同 `GET /api/me/sales`，受 `session_id` 篩選影響、不受 `status` 篩選影響。
+- 確認付款只限 `pending_payment` 且未超過 `payment_deadline` 的交易，超過時回 `409 PAYMENT_DEADLINE_PASSED`（第 6 節「交易結束與物品狀態」）；登記取貨只限 `completed` 且尚未登記取貨（`pickup_time` 為 `null`）的交易，否則回 `409 INVALID_SALE_STATUS`。交易不存在回 `404 NOT_FOUND`，不是自己場次的交易回 `403 FORBIDDEN`。
+- 確認付款時交易轉為 `completed`、物品轉為 `sold`，兩者在同一個 transaction 內變更。登記取貨的時間為請求當下，物品狀態不變。
+- 確認付款與取消預約都先鎖住物品（第 6 節 concurrent control），再以 `SELECT ... FROM sales WHERE sale_id = %s FOR UPDATE` 鎖住交易列並確認狀態：兩者同時發生時只有先取得鎖的一方生效，另一方回 `409 INVALID_SALE_STATUS`。
 
 ## 8. Admin 管理
 

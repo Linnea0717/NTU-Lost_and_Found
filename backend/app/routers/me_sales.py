@@ -10,7 +10,7 @@ from .. import db, formats
 from ..auth import require_role
 from ..pagination import PageParams, page_params
 from ..responses import ok, ok_page
-from ..sales import SaleStatus, SaleStatusParam, cancel, fetch_sale, search_sales
+from ..sales import SaleStatusParam, cancel, fetch_sale, search_sales, status_filter
 
 router = APIRouter(prefix="/me/sales", tags=["me"])
 
@@ -24,13 +24,9 @@ def list_my_sales(
     user: DictRow = Depends(require_member),
 ) -> dict[str, Any]:
     """依 order_time 新到舊；status 可多選，任一值為 all 時不限狀態。"""
-    # 任一值為 all 時不限狀態（空 tuple）；否則逐一取出值，略過 all 只是讓型別檢查器確認剩下的都是 SaleStatus
-    statuses: tuple[SaleStatus, ...] = (
-        () if "all" in status else tuple(s for s in status if s != "all")
-    )
     with db.transaction() as cur:
         rows, meta = search_sales(
-            cur, sql.SQL("sa.buyer_user_id = %s"), [user["user_id"]], statuses, params
+            cur, sql.SQL("sa.buyer_user_id = %s"), [user["user_id"]], status_filter(status), params
         )
     return ok_page([formats.sale(r) for r in rows], meta)
 
