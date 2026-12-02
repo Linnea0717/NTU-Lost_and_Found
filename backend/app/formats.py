@@ -83,6 +83,41 @@ def item_detail(row: DictRow) -> Json:
     }
 
 
+def authority_item_detail(
+    row: DictRow,
+    history: list[DictRow],
+    reclaimed: DictRow | None,
+    listings: list[DictRow],
+) -> Json:
+    """AuthorityItemDetail：row 另有 preserve_deadline；其餘參數的欄位見 authority_items.fetch_detail()。"""
+    return {
+        **item_detail(row),
+        "status_history": [
+            {"status": h["status"], "last_update_time": h["last_update_time"]} for h in history
+        ],
+        "reclaimed": reclaimed_info(reclaimed) if reclaimed is not None else None,
+        "listings": [listing_ref(r) for r in listings],
+        "preserve_deadline": row["preserve_deadline"],
+    }
+
+
+def reclaimed_info(row: DictRow) -> Json:
+    """ReclaimedInfo：item_reclaimed 除 item_id 以外的欄位。"""
+    return {
+        "claimant_user_id": row["claimant_user_id"],
+        "claimant_student_id": row["claimant_student_id"],
+        "claimant_name": row["claimant_name"],
+        "claimant_phone_number": row["claimant_phone_number"],
+        "claimant_id_last4": row["claimant_id_last4"],
+        "reclaimed_time": row["reclaimed_time"],
+    }
+
+
+def listing_ref(row: DictRow) -> Json:
+    """ListingRef：物品的一次上架，row 需有 SessionRef 的欄位與 selling_name、price。"""
+    return {**session_ref(row), "selling_name": row["selling_name"], "price": row["price"]}
+
+
 def authority(row: DictRow) -> Json:
     """Authority：AuthorityRef 加上聯絡方式。"""
     return {

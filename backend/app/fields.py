@@ -1,4 +1,4 @@
-"""帳號欄位的正規化與驗證，以 Annotated 型別供 pydantic model 使用：
+"""表單欄位的正規化與驗證，以 Annotated 型別供 pydantic model 使用：
 
     class RegisterBody(BaseModel):
         phone_number: Phone
@@ -7,9 +7,13 @@
 """
 
 import re
+from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, StringConstraints
+from pydantic import AfterValidator, BeforeValidator, StringConstraints
+
+from .timezone import TaipeiDatetime
 
 PHONE_MAX_LENGTH = 20  # users.phone_number VARCHAR(20)
 EMAIL_MAX_LENGTH = 254  # users.email VARCHAR(254)
@@ -57,3 +61,63 @@ UserName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=USER_NAME_MAX_LENGTH),
 ]
+
+
+# ---------- 物品與領回紀錄 ----------
+
+ITEM_NAME_MAX_LENGTH = 100  # item.name VARCHAR(100)
+FLOOR_MAX_LENGTH = 20  # item.found_floor VARCHAR(20)
+CLAIMANT_NAME_MAX_LENGTH = 50  # item_reclaimed.claimant_name VARCHAR(50)
+STUDENT_ID_MAX_LENGTH = 9  # item_reclaimed.claimant_student_id CHAR(9)
+
+
+def blank_to_none(value: object) -> object:
+    """選填的文字欄位：空字串或只有空白時視為未填（前端表單的空欄位會送出空字串）。"""
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+def not_after_now(label: str) -> Callable[[datetime], datetime]:
+    """產生「不得晚於現在」的 validator，label 為錯誤訊息中的欄位名稱，例如「拾獲時間」。"""
+
+    def check(value: datetime) -> datetime:
+        if value > datetime.now(value.tzinfo):
+            raise ValueError(f"{label}不得晚於現在")
+        return value
+
+    return check
+
+
+# 必填：去除前後空白後至少 1 個字元
+ItemName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=ITEM_NAME_MAX_LENGTH)
+]
+ClaimantName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=CLAIMANT_NAME_MAX_LENGTH),
+]
+
+# 選填：空白時為 None，否則去除前後空白。BeforeValidator 在型別檢查之前執行，
+# 先把空字串換成 None，長度與格式的限制只套用在有填的值。
+OptionalText = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True)] | None,
+    BeforeValidator(blank_to_none),
+]
+Floor = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=FLOOR_MAX_LENGTH)] | None,
+    BeforeValidator(blank_to_none),
+]
+StudentId = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=STUDENT_ID_MAX_LENGTH)]
+    | None,
+    BeforeValidator(blank_to_none),
+]
+# 證件末四碼：4 個英數字（與前端表單的 pattern 相同）
+IdLast4 = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9A-Za-z]{4}$")] | None,
+    BeforeValidator(blank_to_none),
+]
+
+FoundTime = Annotated[TaipeiDatetime, AfterValidator(not_after_now("拾獲時間"))]
+ReclaimedTime = Annotated[TaipeiDatetime, AfterValidator(not_after_now("領回時間"))]

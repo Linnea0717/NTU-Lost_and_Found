@@ -524,7 +524,9 @@ SELECT COUNT(*) FROM (
 | POST | `/api/authority/items/{item_id}/reclaim` | 認領登記：登錄領回者資料，物品轉為 `reclaimed` | 見下方範例 | `AuthorityItemDetail` |
 | POST | `/api/authority/items/{item_id}/dispose` | 待處置清單：登記已完成處置，`waiting_disposal` → `disposed` | — | `AuthorityItemDetail` |
 
-新登錄物品的 `current_status` 為 `claiming`。`record_time` 預設為現在，`authority_id` 取自登入者，不由前端傳。`found_time` 不得晚於現在，否則回 `422 VALIDATION_FAILED`。
+新登錄物品的 `current_status` 為 `claiming`，成功時回 `201`。`record_time` 為現在，`authority_id` 取自登入者，不由前端傳。`found_time` 不得晚於現在，否則回 `422 VALIDATION_FAILED`。
+
+物品欄位：`name`（1～100 字）、`type_id`、`found_time`、`found_building_id` 必填；`colors` 預設為空陣列；`description`、`found_floor`（最多 20 字）、`location_description` 選填，空字串視為未填並回傳 `null`。`type_id`、`found_building_id` 或任一顏色名稱不存在時回 `422 VALIDATION_FAILED`，`errors` 列出所有有問題的欄位。
 
 各操作允許的物品狀態，不符時回 `409 INVALID_ITEM_STATUS`：
 
@@ -563,6 +565,7 @@ SELECT COUNT(*) FROM (
 }
 ```
 
+- `claimant_name`（1～50 字）、`claimant_phone_number`、`reclaimed_time` 必填；`claimant_student_id`（最多 9 字）、`claimant_id_last4`（4 個英數字）選填，空字串視為未填。電話去除 `-` 與空白後須為純數字；`reclaimed_time` 不得晚於現在。
 - `claimant_user_id` 與 `claim_code` 為選填，必須同時提供或同時省略；認領碼的用途見第 5 節。
 - 認領碼不符或已過期時回 `422 CLAIM_CODE_INVALID`，整筆領回不寫入；Authority 可請認領者重新產生，或省略這兩個欄位照常登記。
 
