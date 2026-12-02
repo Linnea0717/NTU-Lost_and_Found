@@ -111,7 +111,7 @@ def test_member_gets_six_digit_code_valid_for_current_window(client: TestClient)
     assert len(data["claim_code"]) == 6 and data["claim_code"].isdigit()
     expires_at = datetime.fromisoformat(data["expires_at"])
     assert expires_at.utcoffset() == timedelta(hours=8)
-    assert before < expires_at <= before + timedelta(minutes=10)
+    assert before + timedelta(minutes=10) < expires_at <= before + timedelta(minutes=20)
     assert expires_at.minute % 10 == 0 and expires_at.second == 0
 
 
@@ -122,7 +122,7 @@ def test_repeated_requests_in_window_return_same_code(client: TestClient) -> Non
     if second["expires_at"] == first["expires_at"]:  # 兩次呼叫之間剛好跨過區間邊界時不比較
         assert second == first
     assert second["claim_code"] == issue_claim_code(
-        user_id, now=datetime.fromisoformat(second["expires_at"]) - timedelta(seconds=1)
+        user_id, now=datetime.fromisoformat(second["expires_at"]) - timedelta(minutes=15)
     )[0]
 
 
@@ -202,12 +202,25 @@ def test_wrong_or_other_members_code_is_rejected_and_nothing_written(
     assert track_status(client, member, track_id) == "active"
 
 
+def test_code_from_previous_window_is_accepted(
+    client: TestClient, owner: dict[str, str], created: list[str]
+) -> None:
+    user_id, _ = new_member(client)
+    item_id = create_item(client, owner, created)
+    code, _ = issue_claim_code(user_id, now=datetime.now(TAIPEI) - timedelta(minutes=10))
+
+    res = reclaim(client, owner, item_id, claimant_user_id=user_id, claim_code=code)
+    assert res.status_code == 200, res.json()
+    assert res.json()["data"]["reclaimed"]["claimant_user_id"] == user_id
+
+
 def test_expired_code_is_rejected(
     client: TestClient, owner: dict[str, str], created: list[str], test_db: psycopg.Connection[Any]
 ) -> None:
     user_id, _ = new_member(client)
     item_id = create_item(client, owner, created)
-    old_code, _ = issue_claim_code(user_id, now=datetime.now(TAIPEI) - timedelta(minutes=10))
+    # 兩個區間前取得的碼已過期（上一個區間的碼仍有效）
+    old_code, _ = issue_claim_code(user_id, now=datetime.now(TAIPEI) - timedelta(minutes=20))
     current_code, _ = issue_claim_code(user_id)
     assert old_code != current_code
 
