@@ -22,7 +22,8 @@ from ..authority_items import (
     fetch_detail_row,
     replace_colors,
 )
-from ..errors import ApiError
+from ..claim_codes import check_claimant
+from ..errors import ApiError, validation_error
 from ..fields import (
     ClaimantName,
     Floor,
@@ -39,6 +40,7 @@ from ..item_search import ItemFilters, item_filters, search_items
 from ..item_status import change_status, lock_item, require_status
 from ..pagination import PageParams, page_params
 from ..responses import ok, ok_page
+from ..tracks import mark_found
 
 router = APIRouter(prefix="/authority/items", tags=["authority items"])
 
@@ -64,6 +66,19 @@ class ReclaimBody(BaseModel):
     claimant_student_id: StudentId = None
     claimant_id_last4: IdLast4 = None
     reclaimed_time: ReclaimedTime
+    # 以認領碼連結會員（api.md 第 5 節）：須同時提供或同時省略，空字串視為省略
+    claimant_user_id: OptionalText = None
+    claim_code: OptionalText = None
+
+    def claim(self) -> tuple[str, str] | None:
+        """(claimant_user_id, claim_code)；兩者都省略時為 None，只提供其中一個時回 422。"""
+        if self.claimant_user_id is not None and self.claim_code is not None:
+            return self.claimant_user_id, self.claim_code
+        if self.claimant_user_id is not None:
+            raise validation_error("claim_code", "會員編號與認領碼須同時填寫")
+        if self.claim_code is not None:
+            raise validation_error("claimant_user_id", "會員編號與認領碼須同時填寫")
+        return None
 
 
 @router.get("")
@@ -151,22 +166,26 @@ def reclaim_item(
 ) -> dict[str, Any]:
     """登記領回：只限 claiming，寫入 item_reclaimed 並轉為 reclaimed。
 
-    以認領碼連結會員（claimant_user_id、claim_code，api.md 第 5 節）尚未實作，
-    body 中的這兩個欄位目前被忽略，claimant_user_id 一律為 NULL。
+    帶認領碼時先驗證，通過才寫入 claimant_user_id，並在同一 transaction 內把該會員
+    符合此物品的追蹤設為 found（api.md 第 5 節）；驗證失敗時整筆不寫入。
     """
+    claim = body.claim()
     with db.transaction() as cur:
         item = check_owner(lock_item(cur, item_id), user)
         require_status(item, "claiming")
+        if claim is not None:
+            check_claimant(cur, *claim)
         try:
             cur.execute(
                 """
                 INSERT INTO item_reclaimed (item_id, claimant_user_id, claimant_student_id,
                                             claimant_name, claimant_phone_number,
                                             claimant_id_last4, reclaimed_time)
-                VALUES (%(item_id)s, NULL, %(claimant_student_id)s, %(claimant_name)s,
-                        %(claimant_phone_number)s, %(claimant_id_last4)s, %(reclaimed_time)s)
+                VALUES (%(item_id)s, %(claimant_user_id)s, %(claimant_student_id)s,
+                        %(claimant_name)s, %(claimant_phone_number)s, %(claimant_id_last4)s,
+                        %(reclaimed_time)s)
                 """,
-                {**body.model_dump(), "item_id": item_id},
+                {**body.model_dump(exclude={"claim_code"}), "item_id": item_id},
             )
         except pg_errors.UniqueViolation as exc:
             # item_reclaimed 的 PK 為 item_id：每件物品最多一筆。正常流程中 reclaimed 的物品
@@ -174,6 +193,8 @@ def reclaim_item(
             # from exc 保留原本的 DB 錯誤，log 中看得到
             raise ApiError(409, "INVALID_ITEM_STATUS", "此物品已有領回紀錄") from exc
         change_status(cur, item_id, "reclaimed")
+        if claim is not None:
+            mark_found(cur, claim[0], item_id)
         data = fetch_detail(cur, item_id)
     return ok(data)
 

@@ -230,3 +230,64 @@ def replace_conditions(
         " SELECT %s, color_id FROM unnest(%s::text[]) AS color_id",
         (track_id, color_ids),
     )
+
+
+# 追蹤 mt 的條件是否符合物品 i（decisions.md「追蹤條件的比對語意」）：四種條件全部符合；
+# 同一種條件內的值符合任一即可；子表沒有列代表不限制。關鍵字以 position() 做不分大小寫的
+# 部分比對，不使用 LIKE，關鍵字中的 % 與 _ 照字面比對；description 為 NULL 時只比對 name。
+# 登記領回時設為 found 與排程 notify_tracks（ticket 13）共用。
+TRACK_MATCHES_ITEM = sql.SQL(
+    """(
+        (NOT EXISTS (SELECT 1 FROM track_item_types AS tt WHERE tt.track_id = mt.track_id)
+         OR EXISTS (SELECT 1 FROM track_item_types AS tt
+                    WHERE tt.track_id = mt.track_id AND tt.type_id = i.type_id))
+    AND (NOT EXISTS (SELECT 1 FROM track_item_buildings AS tb WHERE tb.track_id = mt.track_id)
+         OR EXISTS (SELECT 1 FROM track_item_buildings AS tb
+                    WHERE tb.track_id = mt.track_id AND tb.building_id = i.found_building_id))
+    AND (NOT EXISTS (SELECT 1 FROM track_item_keywords AS tk WHERE tk.track_id = mt.track_id)
+         OR EXISTS (SELECT 1 FROM track_item_keywords AS tk
+                    WHERE tk.track_id = mt.track_id
+                      AND (position(lower(tk.keyword) IN lower(i.name)) > 0
+                           OR position(lower(tk.keyword) IN lower(i.description)) > 0)))
+    AND (NOT EXISTS (SELECT 1 FROM track_item_colors AS tc WHERE tc.track_id = mt.track_id)
+         OR EXISTS (SELECT 1 FROM track_item_colors AS tc
+                    JOIN item_colors AS ic ON ic.color_id = tc.color_id
+                    WHERE tc.track_id = mt.track_id AND ic.item_id = i.item_id))
+    )"""
+)
+
+
+def mark_found(cur: Cursor[DictRow], user_id: str, item_id: str) -> None:
+    """會員以認領碼領回物品時，把他符合此物品的 active、paused 追蹤設為 found。
+
+    expires_at 已過的追蹤視為到期（同 require_modifiable），留給排程轉為 expired。
+
+    先以 FOR UPDATE 鎖住該會員可能變更的追蹤，再以另一個 UPDATE 比對：READ COMMITTED 下
+    每個陳述式取新的快照，若剛才等待的是修改追蹤條件的 transaction，UPDATE 讀到的是它
+    commit 後的條件。只用一個 UPDATE 時，等鎖後只會重新檢查 member_track 的列，條件子表
+    仍是等鎖前的舊快照。
+    """
+    cur.execute(
+        """
+        SELECT track_id FROM member_track
+        WHERE user_id = %s AND status IN ('active', 'paused')
+        ORDER BY track_id
+        FOR UPDATE
+        """,
+        (user_id,),
+    )
+    cur.execute(
+        sql.SQL(
+            """
+            UPDATE member_track AS mt
+            SET status = 'found'
+            FROM item AS i
+            WHERE i.item_id = %s
+              AND mt.user_id = %s
+              AND mt.status IN ('active', 'paused')
+              AND mt.expires_at > now()
+              AND {matches}
+            """
+        ).format(matches=TRACK_MATCHES_ITEM),
+        (item_id, user_id),
+    )

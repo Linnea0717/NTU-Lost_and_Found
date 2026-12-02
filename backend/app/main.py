@@ -26,6 +26,7 @@ from .routers import (
     catalog,
     items,
     me,
+    me_claims,
     me_sales,
     sessions,
     tracks,
@@ -145,8 +146,13 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> JSONRespo
 # lifespan：yield 之前在伺服器啟動時執行，之後在關閉時執行
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    if not get_settings().jwt_secret:
-        raise RuntimeError("JWT_SECRET 未設定：在 .env 填入任意長隨機字串（至少 32 bytes）")
+    settings = get_settings()
+    for name, value in (
+        ("JWT_SECRET", settings.jwt_secret),
+        ("CLAIM_CODE_SECRET", settings.claim_code_secret),
+    ):
+        if not value:
+            raise RuntimeError(f"{name} 未設定：在 .env 填入任意長隨機字串（至少 32 bytes）")
     db.open_pool()
     yield
     db.close_pool()
@@ -164,6 +170,7 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(catalog.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(me.router, prefix="/api")
+    app.include_router(me_claims.router, prefix="/api")
     app.include_router(me_sales.router, prefix="/api")
     app.include_router(tracks.router, prefix="/api")
     app.include_router(items.router, prefix="/api")

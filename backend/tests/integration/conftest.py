@@ -71,6 +71,7 @@ def client() -> Iterator[TestClient]:
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("DATABASE_URL", url)  # 環境變數優先於 .env
         mp.setenv("JWT_SECRET", "integration-test-secret-at-least-32-bytes")
+        mp.setenv("CLAIM_CODE_SECRET", "integration-test-claim-code-secret-32b")
         get_settings.cache_clear()  # 讓設定重新讀取
         with TestClient(create_app()) as test_client:
             yield test_client

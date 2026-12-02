@@ -27,7 +27,8 @@ class Settings(BaseSettings):
     r2_secret_access_key: str | None = None
     r2_bucket: str | None = None
     r2_public_base_url: str | None = None
-    jwt_secret: str | None = None  # 後端啟動時檢查，未設定則無法啟動（main.py）
+    # 以下兩個密鑰在後端啟動時檢查，未設定則無法啟動（main.py）
+    jwt_secret: str | None = None
     claim_code_secret: str | None = None
 
 

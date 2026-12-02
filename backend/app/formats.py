@@ -260,6 +260,11 @@ def track(row: DictRow) -> Json:
     }
 
 
+def my_reclaimed(row: DictRow) -> Json:
+    """MyReclaimed：row 為 ItemSummary 的欄位加上 reclaimed_time；不含領回者的個人資料。"""
+    return {"item": item_summary(row), "reclaimed_time": row["reclaimed_time"]}
+
+
 def notification(row: DictRow) -> Json:
     """Notification：row 為 ItemSummary 的欄位（item_search.SUMMARY_COLUMNS）加上 notification_id、notify_date。"""
     return {

@@ -401,9 +401,11 @@ SELECT COUNT(*) FROM (
 { "user_id": "USER1036", "claim_code": "482913", "expires_at": "2026-12-02T15:20:00+08:00" }
 ```
 
-- `claim_code` 為後端以密鑰對 `user_id` 與 10 分鐘時間區間計算的 HMAC，不儲存於資料庫；在 `expires_at` 前有效，有效期內重複呼叫得到相同的碼。
+- `claim_code` 為後端以密鑰對 `user_id` 與 10 分鐘時間區間計算的 HMAC，不儲存於資料庫；在 `expires_at` 前有效，有效期內重複呼叫得到相同的碼。時間區間從臺北時間的整 10 分鐘開始（例如 15:10～15:20），`expires_at` 為區間結束時間，因此剩餘的有效時間可能不到 10 分鐘；前端可在 `expires_at` 時重新呼叫。
+- 這兩支 API 只接受 Member，其他角色回 `403 FORBIDDEN`。
 - 認領碼不是領回的條件：沒有帳號或沒有出示認領碼的人照常領回，`claimant_user_id` 為 `null`。
-- 找回紀錄（`GET /api/me/reclaimed`）列出 `claimant_user_id` 為自己的領回紀錄，只回傳物品摘要與領回時間，不回傳 `ReclaimedInfo` 的領回者資料。點開單筆時以 `GET /api/items/{item_id}` 取得物品詳情。
+- 設為 `found` 的追蹤依上方「追蹤條件的比對」判斷；`expires_at` 已過的追蹤視為到期，不設為 `found`。
+- 找回紀錄（`GET /api/me/reclaimed`）列出 `claimant_user_id` 為自己的領回紀錄，依 `reclaimed_time` 新到舊，只回傳物品摘要與領回時間，不回傳 `ReclaimedInfo` 的領回者資料。點開單筆時以 `GET /api/items/{item_id}` 取得物品詳情。
 
 ## 6. 販售場次與預約（公開瀏覽，Member 預約）
 
@@ -581,8 +583,9 @@ SELECT COUNT(*) FROM (
 ```
 
 - `claimant_name`（1～50 字）、`claimant_phone_number`、`reclaimed_time` 必填；`claimant_student_id`（最多 9 字）、`claimant_id_last4`（4 個英數字）選填，空字串視為未填。電話去除 `-` 與空白後須為純數字；`reclaimed_time` 不得晚於現在。
-- `claimant_user_id` 與 `claim_code` 為選填，必須同時提供或同時省略；認領碼的用途見第 5 節。
-- 認領碼不符或已過期時回 `422 CLAIM_CODE_INVALID`，整筆領回不寫入；Authority 可請認領者重新產生，或省略這兩個欄位照常登記。
+- `claimant_user_id` 與 `claim_code` 為選填，必須同時提供或同時省略（空字串視為省略），只提供其中一個時回 `422 VALIDATION_FAILED`，`errors` 列出缺少的欄位；認領碼的用途見第 5 節。
+- 認領碼不符或已過期時回 `422 CLAIM_CODE_INVALID`，整筆領回不寫入；Authority 可請認領者重新產生，或省略這兩個欄位照常登記。`claimant_user_id` 不是使用中的 Member（例如取得認領碼後刪除帳號）時同樣回 `422 CLAIM_CODE_INVALID`。
+- 檢查順序：先檢查欄位（含兩者須同時提供），再檢查物品權限與狀態（`404`、`403`、`409`），最後驗證認領碼。
 
 ### 7.2 逾期處理清單
 
