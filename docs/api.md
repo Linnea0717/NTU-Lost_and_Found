@@ -343,12 +343,22 @@ SELECT COUNT(*) FROM (
 | POST | `/api/me/claim-code` | 我的帳號頁：臨櫃認領時出示的認領碼 | — | `{ user_id, claim_code, expires_at }` |
 | GET | `/api/me/reclaimed` | 我的帳號頁：找回紀錄 | — | `MyReclaimed[]`（分頁） |
 
-- `expired` 的追蹤不可修改，也不可恢復為 `active`，回 `409 TRACK_EXPIRED`。
-- `duration_days` 為 1～180。
+- `expired`、`found` 的追蹤不可修改條件，也不可暫停或恢復，回 `409 TRACK_EXPIRED`（「已到期或已找到的追蹤不可修改」），只能刪除。`expires_at` 已過、但排程 `expire_tracks` 尚未轉為 `expired` 的追蹤同樣回 `409 TRACK_EXPIRED`。
+- `PUT .../status` 只接受 `active`、`paused`，其他值回 `422 VALIDATION_FAILED`；設為目前的狀態時不變更，照常回傳 `Track`。
+- `duration_days` 為 1～180 的整數；`type_ids`、`building_ids`、`colors` 中有查不到的值時回 `422 VALIDATION_FAILED`，`errors` 列出所有有問題的欄位。`keywords` 去除前後空白後須為 1～100 字，空白的關鍵字回 `422`。重複的值只記錄一次。
 - 修改條件後，已通知的物品仍保留在通知列表中，可能不符合新條件；新條件只用於之後新登記的物品。
-- 修改 `duration_days` 時，`expires_at` 仍以原 `created_at` 計算。
-- 刪除追蹤時，其通知紀錄一併刪除。
-- 追蹤列表以 `recent_notifications` 顯示最近的通知；超過 5 筆時，以 `GET /api/me/tracks/{track_id}/notifications` 取得完整列表。
+- 修改 `duration_days` 時，`expires_at` 仍以原 `created_at` 計算；計算出的 `expires_at` 已過時回 `422 VALIDATION_FAILED`（`errors.duration_days`），追蹤不變更。
+- 刪除追蹤時，其通知紀錄一併刪除。任何狀態的追蹤都可刪除。
+- 追蹤不存在回 `404 NOT_FOUND`；不是自己的追蹤回 `403 FORBIDDEN`。
+- `GET /api/me/tracks` 依 `created_at` 新到舊排列；`status` 可多選，`all` 視為不篩選，不是允許的值時回 `422 VALIDATION_FAILED`。
+- `types` 依 `type_id`、`buildings` 依 `building_id`、`keywords` 依字串、`colors` 依 `color_id` 排列。
+- 追蹤列表以 `recent_notifications` 顯示最近的通知；超過 5 筆時，以 `GET /api/me/tracks/{track_id}/notifications` 取得完整列表。同一時間的通知依 `notification_id` 新到舊。
+
+追蹤條件的比對（排程 `notify_tracks` 與登記領回時以認領碼把追蹤設為 `found`，都使用此規則）：
+
+- 類別、建築物、關鍵字、顏色四種條件須全部符合；同一種條件內的多個值符合任一即可；空陣列代表不限制。
+- 關鍵字以不分大小寫的部分比對 `item.name`、`item.description`。
+- 顏色：物品的任一顏色在追蹤的顏色中即符合。
 
 ```json
 // POST /api/me/tracks

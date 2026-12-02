@@ -3,6 +3,7 @@
 SQL 以欄位原名 SELECT，這裡只挑出格式需要的欄位，避免多回傳資料表欄位。
 """
 
+from datetime import datetime
 from typing import Any
 
 from psycopg.rows import DictRow
@@ -233,4 +234,36 @@ def authority_sale(row: DictRow) -> Json:
             "phone_number": row["buyer_phone_number"],
             "email": row["buyer_email"],
         },
+    }
+
+
+def track(row: DictRow) -> Json:
+    """Track：row 的欄位見 tracks.TRACK_COLUMNS；types、buildings、recent_notifications 已由 SQL 組成
+    TypeRef[]、BuildingRef[]、NotificationBrief[]。
+
+    JSON 中的 notify_date 是 PostgreSQL 產生的字串（小數秒位數與 Python 不同，例如 .12 與 .120000），
+    轉回 datetime 後由 FastAPI 輸出，與 Notification.notify_date 的字串相同。"""
+    return {
+        "track_id": row["track_id"],
+        "types": row["types"],
+        "buildings": row["buildings"],
+        "keywords": row["keywords"],
+        "colors": row["colors"],
+        "created_at": row["created_at"],
+        "expires_at": row["expires_at"],
+        "status": row["status"],
+        "notified_count": row["notified_count"],
+        "recent_notifications": [
+            {**n, "notify_date": datetime.fromisoformat(n["notify_date"])}
+            for n in row["recent_notifications"]
+        ],
+    }
+
+
+def notification(row: DictRow) -> Json:
+    """Notification：row 為 ItemSummary 的欄位（item_search.SUMMARY_COLUMNS）加上 notification_id、notify_date。"""
+    return {
+        "notification_id": row["notification_id"],
+        "notify_date": row["notify_date"],
+        "item": item_summary(row),
     }

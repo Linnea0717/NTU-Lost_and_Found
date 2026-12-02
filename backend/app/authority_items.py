@@ -7,6 +7,7 @@ from psycopg import Cursor, sql
 from psycopg.rows import DictRow
 
 from . import formats
+from .colors import resolve_color_ids
 from .errors import ApiError, FieldErrors, validation_failed
 from .item_search import ITEM_FROM, SUMMARY_COLUMNS
 from .item_status import PRESERVE_DEADLINE
@@ -109,21 +110,10 @@ def check_references(
     if not row["building_exists"]:
         errors["found_building_id"] = ["找不到此建築物"]
 
-    # dict.fromkeys 去除重複並保留順序
-    names = list(dict.fromkeys(colors))
-    # color.color_name 為 UNIQUE，每個名稱至多對應一個 color_id
-    cur.execute(
-        "SELECT color_name, color_id FROM color WHERE color_name = ANY(%s)",
-        (names,),
-    )
-    found = {r["color_name"]: r["color_id"] for r in cur.fetchall()}
-    unknown = [name for name in names if name not in found]
-    if unknown:
-        errors["colors"] = [f"找不到顏色：{'、'.join(unknown)}"]
-
+    ids = resolve_color_ids(cur, colors, errors)
     if errors:
         raise validation_failed(errors)
-    return [found[name] for name in names]
+    return ids
 
 
 def replace_colors(cur: Cursor[DictRow], item_id: str, color_ids: list[str]) -> None:

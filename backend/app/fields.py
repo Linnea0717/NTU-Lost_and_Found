@@ -134,3 +134,16 @@ SellingName = Annotated[
 ]
 # 0 以上的整數。strict=True：只接受 JSON 整數，"5"、5.0 等字串或小數也回 422
 Price = Annotated[int, Field(strict=True, ge=0, le=PRICE_MAX)]
+
+
+# ---------- 失物追蹤 ----------
+
+KEYWORD_MAX_LENGTH = 100  # track_item_keywords.keyword VARCHAR(100)
+TRACK_MIN_DAYS = 1
+TRACK_MAX_DAYS = 180
+
+Keyword = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=KEYWORD_MAX_LENGTH)
+]
+# 追蹤天數：1～180 的 JSON 整數（strict 同 Price）
+DurationDays = Annotated[int, Field(strict=True, ge=TRACK_MIN_DAYS, le=TRACK_MAX_DAYS)]

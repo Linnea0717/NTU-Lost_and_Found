@@ -28,6 +28,7 @@ from .routers import (
     me,
     me_sales,
     sessions,
+    tracks,
 )
 
 FRONTEND_DIR = REPO_ROOT / "frontend"
@@ -164,6 +165,7 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(auth.router, prefix="/api")
     app.include_router(me.router, prefix="/api")
     app.include_router(me_sales.router, prefix="/api")
+    app.include_router(tracks.router, prefix="/api")
     app.include_router(items.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
     app.include_router(authority_items.router, prefix="/api")
