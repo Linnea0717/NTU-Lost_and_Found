@@ -34,24 +34,41 @@ def building_ref(building_id: str, name: str) -> Json:
     return {"building_id": building_id, "name": name}
 
 
+def type_ref(row: DictRow) -> Json:
+    """TypeRef：row 需有 type_id、type_name。"""
+    return {"type_id": row["type_id"], "name": row["type_name"]}
+
+
+def authority_ref(row: DictRow) -> Json:
+    """AuthorityRef：row 需有 authority_id、authority_name、authority_building_id、authority_building_name。"""
+    return {
+        "user_id": row["authority_id"],
+        "user_name": row["authority_name"],
+        "building": building_ref(row["authority_building_id"], row["authority_building_name"]),
+    }
+
+
+def session_ref(row: DictRow) -> Json:
+    """SessionRef：row 需有 session_id、start_time、end_time。"""
+    return {
+        "session_id": row["session_id"],
+        "start_time": row["start_time"],
+        "end_time": row["end_time"],
+    }
+
+
 def item_summary(row: DictRow) -> Json:
     """ItemSummary：row 的欄位見 item_search.SUMMARY_COLUMNS。"""
     return {
         "item_id": row["item_id"],
         "name": row["name"],
-        "type": {"type_id": row["type_id"], "name": row["type_name"]},
+        "type": type_ref(row),
         "colors": row["colors"],
         "found_time": row["found_time"],
         "record_time": row["record_time"],
         "found_building": building_ref(row["found_building_id"], row["found_building_name"]),
         "found_floor": row["found_floor"],
-        "authority": {
-            "user_id": row["authority_id"],
-            "user_name": row["authority_name"],
-            "building": building_ref(
-                row["authority_building_id"], row["authority_building_name"]
-            ),
-        },
+        "authority": authority_ref(row),
         "current_status": row["current_status"],
         "claim_deadline": row["claim_deadline"],
     }
@@ -91,4 +108,62 @@ def me(row: DictRow) -> Json:
         "phone_number": row["phone_number"],
         "role": row["role"],
         "building": building,
+    }
+
+
+def session_summary(row: DictRow) -> Json:
+    """SessionSummary：row 的欄位見 sessions.SESSION_COLUMNS。"""
+    return {
+        **session_ref(row),
+        "authority": authority_ref(row),
+        "phase": row["phase"],
+        "item_count": row["item_count"],
+        "sold_count": row["sold_count"],
+    }
+
+
+def session_detail(row: DictRow, items: list[DictRow]) -> Json:
+    """SessionDetail：items 的欄位見 sessions.SELLING_ITEM_COLUMNS。"""
+    return {**session_summary(row), "items": [selling_item_summary(i) for i in items]}
+
+
+def selling_item_summary(row: DictRow) -> Json:
+    """SellingItemSummary：row 的欄位見 sessions.SELLING_ITEM_COLUMNS。"""
+    return {
+        "item_id": row["item_id"],
+        "session_id": row["session_id"],
+        "selling_name": row["selling_name"],
+        "photo_url": row["photo_url"],
+        "price": row["price"],
+        "type": type_ref(row),
+        "description": row["description"],
+        "availability": row["availability"],
+    }
+
+
+def selling_item_detail(row: DictRow, session: DictRow, my_sale: DictRow | None) -> Json:
+    """SellingItemDetail：row 另有 colors；session 為場次的 SessionSummary 欄位；my_sale 為 Sale 欄位或 None。"""
+    return {
+        **selling_item_summary(row),
+        "session": session_summary(session),
+        "colors": row["colors"],
+        "my_sale": sale(my_sale) if my_sale is not None else None,
+    }
+
+
+def sale(row: DictRow) -> Json:
+    """Sale：row 的欄位見 sales.SALE_COLUMNS；authority 為場次的保管單位。"""
+    return {
+        "sale_id": row["sale_id"],
+        "item_id": row["item_id"],
+        "session": session_ref(row),
+        "selling_name": row["selling_name"],
+        "photo_url": row["photo_url"],
+        "price": row["price"],
+        "type": type_ref(row),
+        "authority": authority_ref(row),
+        "order_time": row["order_time"],
+        "payment_deadline": row["payment_deadline"],
+        "pickup_time": row["pickup_time"],
+        "status": row["status"],
     }

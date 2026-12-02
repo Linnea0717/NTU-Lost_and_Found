@@ -17,7 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import db
 from .config import REPO_ROOT, get_settings
 from .errors import ApiError, FieldErrors, validation_failed
-from .routers import auth, catalog, items, me
+from .routers import auth, catalog, items, me, sessions
 
 FRONTEND_DIR = REPO_ROOT / "frontend"
 
@@ -152,6 +152,7 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(auth.router, prefix="/api")
     app.include_router(me.router, prefix="/api")
     app.include_router(items.router, prefix="/api")
+    app.include_router(sessions.router, prefix="/api")
     for router in extra_routers:
         app.include_router(router)
 

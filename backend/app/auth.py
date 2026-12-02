@@ -101,21 +101,41 @@ def user_id_from_token(token: str) -> str:
 _bearer = HTTPBearer(auto_error=False)
 
 
-def current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-) -> DictRow:
-    """目前登入的使用者（auth.USER_SELECT 的欄位）。
-
-    每次請求都查一次 users：帳號被刪除或停用後，尚未過期的舊 token 也立即失效。
-    """
-    if credentials is None:
-        raise _unauthorized()
-    user_id = user_id_from_token(credentials.credentials)
+def fetch_active_user(user_id: str) -> DictRow | None:
+    """每次請求都查一次 users：帳號被刪除或停用後，尚未過期的舊 token 也立即失效。"""
     with db.transaction() as cur:
         user = fetch_user(cur, user_id)
     if user is None or user["status"] != "active":
+        return None
+    return user
+
+
+def current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> DictRow:
+    """目前登入的使用者（auth.USER_SELECT 的欄位）。"""
+    if credentials is None:
+        raise _unauthorized()
+    user = fetch_active_user(user_id_from_token(credentials.credentials))
+    if user is None:
         raise _unauthorized()
     return user
+
+
+def optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> DictRow | None:
+    """公開 API 用：已登入時回傳使用者，否則回傳 None，不回 401。
+
+    token 無效、過期或帳號已停用時同樣視為未登入，公開頁面不因舊 token 而無法瀏覽。
+    """
+    if credentials is None:
+        return None
+    try:
+        user_id = user_id_from_token(credentials.credentials)
+    except ApiError:
+        return None
+    return fetch_active_user(user_id)
 
 
 def require_role(*roles: str) -> Callable[..., DictRow]:

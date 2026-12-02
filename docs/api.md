@@ -406,8 +406,12 @@ SELECT COUNT(*) FROM (
 | GET | `/api/me/sales` | 逾期拍賣頁：我的預約與交易狀態 | Member | `?status=` 可篩 | `Sale[]`（分頁，`meta.status_counts`） |
 | POST | `/api/me/sales/{sale_id}/cancel` | 逾期拍賣頁：取消預約（僅 `pending_payment` 可取消） | Member | — | `Sale` |
 
-- `GET /api/sessions` 依 `ongoing`、`upcoming`、`ended` 的順序排列，同一階段內依 `start_time` 由早到晚。拍賣會列表與保管單位頁帶 `phase=ongoing&phase=upcoming`。
+- `phase` 依請求當下的時間計算：早於 `start_time` 為 `upcoming`，`start_time` 起（含）至 `end_time` 前為 `ongoing`，`end_time` 起（含）為 `ended`。
+- `GET /api/sessions` 依 `ongoing`、`upcoming`、`ended` 的順序排列，同一階段內依 `start_time` 由早到晚，再依 `session_id`。拍賣會列表與保管單位頁帶 `phase=ongoing&phase=upcoming`；不帶 `phase` 時不限階段。`phase` 不是允許的值時回 `422 VALIDATION_FAILED`。
+- `SessionDetail.items` 依 `item_id` 排列。
+- 場次不存在時，`GET /api/sessions/{session_id}` 與商品詳情回 `404 NOT_FOUND`；物品沒有上架在此場次時，商品詳情同樣回 `404 NOT_FOUND`。
 - 商品在其他場次已被預約或售出時，`GET /api/sessions/{session_id}/items/{item_id}` 回 `404 ITEM_RESERVED_ELSEWHERE`。
+- 商品詳情不需登入；帶 token 時用來判斷 `my_sale`。token 無效、過期或帳號已停用時視為未登入，不回 `401`。
 - `GET /api/me/sales` 的 `meta.status_counts` 為各 `sales.status` 的筆數，例如 `{ "pending_payment": 1, "completed": 3, "cancelled": 0, "expired": 1 }`，不受 `status` 篩選影響。
 
 ```json
