@@ -277,3 +277,22 @@ def notification(row: DictRow) -> Json:
         "notify_date": row["notify_date"],
         "item": item_summary(row),
     }
+
+
+def log_entry(row: DictRow) -> Json:
+    """LogEntry：row 的欄位見 logs.search_logs()；不適用的欄位為 None。"""
+    return {
+        "time": row["time"],
+        "type": row["type"],
+        "event": row["event"],
+        "item": (
+            {"item_id": row["item_id"], "name": row["item_name"]}
+            if row["item_id"] is not None
+            else None
+        ),
+        "sale_id": row["sale_id"],
+        "track_id": row["track_id"],
+        "status": row["status"],
+        "claimant_name": row["claimant_name"],
+        "actor": {"user_id": row["actor_id"], "user_name": row["actor_name"]},
+    }
