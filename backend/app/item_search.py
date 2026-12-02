@@ -15,16 +15,12 @@ from psycopg import Cursor, sql
 from psycopg.rows import DictRow
 
 from .errors import validation_error
+from .item_status import ItemStatus
 from .pagination import PageParams, fetch_page
 from .timezone import TAIPEI
 
 # Literal：型別只允許列出的字串，FastAPI 收到其他值時回 422「不是允許的值」。
-# item.current_status 的 CHECK 允許的值
-ItemStatus = Literal[
-    "claiming", "reclaimed", "overdue_pending", "pending_sale", "selling",
-    "pending_payment", "sold", "waiting_disposal", "disposed",
-]  # fmt: skip
-# status 參數另可為 all，代表不限狀態（巢狀的 Literal 會合併成一個）
+# status 參數為任一物品狀態，另可為 all，代表不限狀態（巢狀的 Literal 會合併成一個）
 StatusParam = Literal[ItemStatus, "all"]
 
 # 排序方式 → ORDER BY；item_id 讓同一時間的物品順序固定，翻頁時不重複、不遺漏
@@ -83,6 +79,8 @@ class ItemFilters:
     found_from: date | None = None  # 臺北時間的日期，含當天
     found_to: date | None = None  # 臺北時間的日期，含當天
     sort: ItemSort = "record_time_desc"
+    # 保管單位；公開查詢不提供，Authority 的列表固定為登入者
+    authority_id: str | None = None
 
 
 # 多選參數在 query string 中重複出現，例如 ?type_id=TYPE01&type_id=TYPE02；
@@ -158,6 +156,10 @@ def where_clause(filters: ItemFilters) -> tuple[sql.Composable, list[Any]]:
         )
         pattern = f"%{escape_like(filters.q)}%"
         args += [pattern, pattern, pattern, pattern]  # 四個 %s 都是同一個比對字串
+
+    if filters.authority_id is not None:
+        conditions.append(sql.SQL("i.authority_id = %s"))
+        args.append(filters.authority_id)
 
     if filters.type_ids:
         conditions.append(sql.SQL("i.type_id = ANY(%s)"))
