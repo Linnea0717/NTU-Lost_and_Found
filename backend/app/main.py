@@ -19,6 +19,7 @@ from . import db, scheduler
 from .config import REPO_ROOT, get_settings
 from .errors import ApiError, FieldErrors, validation_failed
 from .routers import (
+    admin_catalog,
     admin_jobs,
     admin_users,
     auth,
@@ -199,6 +200,7 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(authority_sales.router, prefix="/api")
     app.include_router(admin_jobs.router, prefix="/api")
     app.include_router(admin_users.router, prefix="/api")
+    app.include_router(admin_catalog.router, prefix="/api")
     for router in extra_routers:
         app.include_router(router)
 

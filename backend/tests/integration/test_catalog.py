@@ -18,7 +18,8 @@ def test_buildings_list_every_building_with_department(client: TestClient) -> No
     res = client.get("/api/buildings")
     assert res.status_code == 200
     data = res.json()["data"]
-    assert len(data) == 156  # 02_building.csv 的筆數
+    # 02_building.csv 有 156 筆；test_admin_catalog.py 會新增建築物，因此不比對總數
+    assert len(data) >= 156
     assert {"building_id": "BDA01", "name": "霖澤館", "department": "法律學院"} in data
 
 
@@ -26,7 +27,8 @@ def test_types_include_preserve_days_only_when_sell_rule_exists(client: TestClie
     res = client.get("/api/types")
     assert res.status_code == 200
     types = {t["type_id"]: t for t in res.json()["data"]}
-    assert len(types) == 23  # 04_type.csv 的筆數
+    # 04_type.csv 為 TYPE01～TYPE23；test_admin_catalog.py 會新增類別，因此不比對總數
+    assert {f"TYPE{n:02d}" for n in range(1, 24)} <= types.keys()
     assert types["TYPE01"] == {
         "type_id": "TYPE01",
         "name": "現金",

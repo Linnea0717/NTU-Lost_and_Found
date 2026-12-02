@@ -706,7 +706,9 @@ SELECT COUNT(*) FROM (
 - 不提供刪除：`item`、`authorities` 對 `building` 與 `type` 的 FK 為 RESTRICT，且歷史物品必須保留類別與拾獲地點。
 - `max_preserve_days` 為 `null` 時刪除該類別的 `SELL_RULE` 紀錄，有值時新增或更新。`overdue_action = sell` 時 `max_preserve_days` 必填，否則回 `422 VALIDATION_FAILED`。
 - `max_preserve_days` 不為 `null` 時須大於或等於 `max_claim_days`，否則回 `422 VALIDATION_FAILED`。兩個欄位分屬 `type` 與 `sell_rule`，無法以 CHECK 表達，由後端在同一個 transaction 內驗證。
-- `type.name` 重複時回 `422 VALIDATION_FAILED`。
+- `type.name` 重複時回 `422 VALIDATION_FAILED`。名稱重複與天數規則不符同時發生時，`errors` 一次列出。
+- `max_claim_days`、`max_preserve_days` 為 1～3650 的整數；`overdue_action` 為 `discard`、`sell`、`pending`、`donate`、`return_to_bank`、`send_to_police` 之一。`name`、`department` 去除前後空白後不可為空。
+- `POST` 成功回 `201`；`PUT` 的 `building_id`、`type_id` 不存在時回 `404 NOT_FOUND`。
 - 規則修改後，`claim_deadline`、`preserve_deadline` 依新規則計算，之後的排程依新規則處理尚未完成的物品；已是 `reclaimed`、`sold`、`disposed` 的物品不受影響，已轉出 `claiming` 的物品不會因期限延長而回到 `claiming`。
 
 ### 8.3 跨單位查詢
