@@ -11,7 +11,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BeforeValidator, StringConstraints
+from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
 
 from .timezone import TaipeiDatetime
 
@@ -121,3 +121,16 @@ IdLast4 = Annotated[
 
 FoundTime = Annotated[TaipeiDatetime, AfterValidator(not_after_now("拾獲時間"))]
 ReclaimedTime = Annotated[TaipeiDatetime, AfterValidator(not_after_now("領回時間"))]
+
+
+# ---------- 販售場次 ----------
+
+SELLING_NAME_MAX_LENGTH = 100  # selling_item.selling_name VARCHAR(100)
+PRICE_MAX = 2_147_483_647  # selling_item.price INT 的上限，超過時 DB 會拋出錯誤
+
+SellingName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=SELLING_NAME_MAX_LENGTH),
+]
+# 0 以上的整數。strict=True：只接受 JSON 整數，"5"、5.0 等字串或小數也回 422
+Price = Annotated[int, Field(strict=True, ge=0, le=PRICE_MAX)]

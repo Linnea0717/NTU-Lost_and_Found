@@ -17,7 +17,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import db
 from .config import REPO_ROOT, get_settings
 from .errors import ApiError, FieldErrors, validation_failed
-from .routers import auth, authority_items, catalog, items, me, sessions
+from .routers import (
+    auth,
+    authority_items,
+    authority_overdue,
+    authority_sessions,
+    catalog,
+    items,
+    me,
+    sessions,
+)
 
 FRONTEND_DIR = REPO_ROOT / "frontend"
 
@@ -25,6 +34,7 @@ FRONTEND_DIR = REPO_ROOT / "frontend"
 # 未列出的類型顯示「格式錯誤」，確保 message 都能直接顯示給使用者。
 VALIDATION_MESSAGES = {
     "missing": "必填",
+    "int_type": "須為整數",
     "int_parsing": "須為整數",
     "int_from_float": "須為整數",
     "float_parsing": "須為數字",
@@ -154,6 +164,8 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(items.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
     app.include_router(authority_items.router, prefix="/api")
+    app.include_router(authority_sessions.router, prefix="/api")
+    app.include_router(authority_overdue.router, prefix="/api")
     for router in extra_routers:
         app.include_router(router)
 

@@ -600,6 +600,7 @@ SELECT COUNT(*) FROM (
 - `price` 須為 0 以上的整數。
 - 上架時 `photo_url` 為 `null`，照片以 `photo` endpoint 另外上傳。前端規定照片必傳，上架後接著上傳照片；後端不強制。
 - 場次管理頁的 `SessionDetail.items` 列出此場次所有上架的物品，包含在其他場次已被預約者；物品狀態以 `GET /api/authority/items/{item_id}` 查詢。
+- 修改場次時間時，此場次已上架物品的 `preserve_deadline` 都須晚於新的 `start_time`，否則回 `422 PRESERVE_DEADLINE_PASSED`。
 
 上架物品的條件：
 
