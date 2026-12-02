@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     r2_secret_access_key: str | None = None
     r2_bucket: str | None = None
     r2_public_base_url: str | None = None
+    # 寄信（mailer.py）：SMTP_HOST 未設定時不寄信，只寫 log；SMTP_FROM 未設定時以 SMTP_USER 寄出
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_starttls: bool = True
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
     # 以下兩個密鑰在後端啟動時檢查，未設定則無法啟動（main.py）
     jwt_secret: str | None = None
     claim_code_secret: str | None = None

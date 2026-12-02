@@ -3,6 +3,7 @@
 啟動（repo 根目錄）：uvicorn backend.app.main:app --reload
 """
 
+import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -144,6 +145,17 @@ async def handle_unexpected_error(request: Request, exc: Exception) -> JSONRespo
     return error_response(500, "INTERNAL_ERROR", "伺服器發生錯誤，請稍後再試")
 
 
+def configure_logging() -> None:
+    """uvicorn 只設定自己的 logger；讓 backend.app 的 INFO（排程處理的筆數、未設定 SMTP 時
+    的通知信內容）也印在 console。"""
+    app_logger = logging.getLogger("backend.app")
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+        app_logger.addHandler(handler)
+        app_logger.setLevel(logging.INFO)
+
+
 # lifespan：yield 之前在伺服器啟動時執行，之後在關閉時執行
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -154,6 +166,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ):
         if not value:
             raise RuntimeError(f"{name} 未設定：在 .env 填入任意長隨機字串（至少 32 bytes）")
+    configure_logging()
     db.open_pool()
     if settings.scheduler_enabled:
         scheduler.start_scheduler()

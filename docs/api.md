@@ -357,8 +357,16 @@ SELECT COUNT(*) FROM (
 追蹤條件的比對（排程 `notify_tracks` 與登記領回時以認領碼把追蹤設為 `found`，都使用此規則）：
 
 - 類別、建築物、關鍵字、顏色四種條件須全部符合；同一種條件內的多個值符合任一即可；空陣列代表不限制。
-- 關鍵字以不分大小寫的部分比對 `item.name`、`item.description`。
-- 顏色：物品的任一顏色在追蹤的顏色中即符合。
+- 類別比對 `item.type_id`，建築物比對 `item.found_building_id`。
+- 關鍵字以不分大小寫的部分比對 `item.name`、`item.description`；關鍵字中的 `%`、`_` 照字面比對。
+- 顏色以 `color_id` 比對：物品的任一顏色在追蹤的顏色中即符合。
+
+排程 `notify_tracks`（每日 18:00）另外限定：
+
+- 只比對 `active` 且 `expires_at` 未到的追蹤；帳號已刪除的會員不通知。
+- 只比對過去 24 小時內登記（`record_time`）、目前仍為 `claiming`，且在追蹤建立之後登記的物品。暫停期間登記的物品，恢復追蹤後不補通知。
+- 同一追蹤與同一物品只通知一次。
+- 寫入 `NOTIFICATION` 後寄信給會員，每位會員一封，列出這次符合的所有物品；寄信失敗不影響已寫入的通知。
 
 ```json
 // POST /api/me/tracks
@@ -719,7 +727,7 @@ SELECT COUNT(*) FROM (
 - `job_name` 為 `notify_tracks`、`expire_tracks`、`overdue_items`、`start_sessions`、`end_sessions`、`expire_sales`，各 job 的內容見第 9 節。
 - `now` 用來假設目前時間，例如 demo「7 天未付款自動取消」而不必真的等 7 天。只在 `APP_ENV=local` 時接受，其他環境帶 `now` 回 `422 VALIDATION_FAILED`。
 - 帶 `now` 時，排程寫入的物品狀態歷程（`item_status.last_update_time`）也記為 `now`；`now` 早於該物品最後一筆歷程時，改記在最後一筆之後，歷程的最後一筆一定是 `current_status`。
-- `affected`：`expire_sales` 為轉為 `expired` 的交易筆數，`start_sessions`、`end_sessions` 為狀態有變的物品件數。
+- `affected`：`notify_tracks` 為寫入的通知筆數，`expire_tracks` 為轉為 `expired` 的追蹤筆數，`expire_sales` 為轉為 `expired` 的交易筆數，`overdue_items`、`start_sessions`、`end_sessions` 為狀態有變的物品件數。
 - 同一 job 不會同時執行：排程或另一個手動觸發正在執行同一 job 時，等它結束後再執行。
 - `job_name` 不存在回 `404 NOT_FOUND`。
 
@@ -741,11 +749,21 @@ SELECT COUNT(*) FROM (
   | --- | --- | --- |
   | `notify_tracks` | 每日 18:00 | 比對 `active` 追蹤與新登記物品，寫入 `NOTIFICATION` 並寄信 |
   | `expire_tracks` | 每日 00:00 | 超過 `expires_at` 的 `active`、`paused` 追蹤轉 `expired` |
-  | `overdue_items` | 每日 00:00 | 超過 `claim_deadline` 的 `claiming` 物品依類別轉 `overdue_pending` 或 `waiting_disposal`；超過 `preserve_deadline` 的 `overdue_pending` 物品轉 `waiting_disposal` |
+  | `overdue_items` | 每日 00:00 | 超過 `claim_deadline` 的 `claiming` 物品依類別轉 `overdue_pending` 或 `waiting_disposal`（見下方）；超過 `preserve_deadline` 的 `overdue_pending` 物品轉 `waiting_disposal` |
   | `start_sessions` | 每分鐘 | 到達 `start_time` 的場次內的物品，依第 6 節「物品的販售狀態」重新判斷（`pending_sale` → `selling`） |
   | `end_sessions` | 每分鐘 | 到達 `end_time` 的場次內尚無有效交易的物品，依第 6 節「物品的販售狀態」重新判斷：仍有其他未結束場次者維持 `selling` 或 `pending_sale`，否則轉 `overdue_pending` 或 `waiting_disposal` |
   | `expire_sales` | 每分鐘 | 超過 `payment_deadline` 的 `pending_payment` 交易轉 `expired`，物品依第 6 節規則處理 |
 
 - `start_sessions`、`end_sessions`、`expire_sales` 先查出候選物品或交易，再逐件在各自的 transaction 內鎖住物品（`SELECT ... FROM item WHERE item_id = %s FOR UPDATE`）、重新確認條件後更新；狀態沒有變化時不寫入 `item_status`，重複執行不產生多餘的歷程。`expire_sales` 依「物品 → 交易」的順序取得鎖，與預約、取消、確認付款相同（第 6 節 concurrent control）；若先整批 `UPDATE sales` 再處理物品，會與確認付款或取消互相 deadlock。
 - 上架時已要求場次在 `preserve_deadline` 之前開始（7.3），因此 `overdue_items` 不處理 `pending_sale`、`selling` 的物品，由 `end_sessions` 在最後一個場次結束時判斷。
+- `overdue_items` 處理超過 `claim_deadline` 的 `claiming` 物品時，依類別的 `overdue_action`：
+
+  | `overdue_action` | 未超過 `preserve_deadline` | 已超過 `preserve_deadline` |
+  | --- | --- | --- |
+  | `sell`、`pending` | `overdue_pending` | `waiting_disposal` |
+  | `discard`、`donate`、`return_to_bank`、`send_to_police` | `waiting_disposal` | `waiting_disposal` |
+
+  類別沒有 `SELL_RULE` 時視為沒有保存期限。已超過 `preserve_deadline` 的物品直接轉 `waiting_disposal`，狀態歷程只多一筆。`overdue_items` 與販售排程相同，逐件鎖住物品、重新確認後才更新。
+- `expire_tracks` 的 `expires_at`、`overdue_items` 的 `claim_deadline` 與 `preserve_deadline`，與目前時間相同即算超過。`notify_tracks` 的比對條件見第 5 節「追蹤條件的比對」。
+- 寄信：設定 `SMTP_HOST` 等環境變數時寄出，未設定時只把信件內容寫入後端 log。
 - 5 個分析 SQL：資料分析師不需登入，不提供 API，於報告與 demo 中直接執行。

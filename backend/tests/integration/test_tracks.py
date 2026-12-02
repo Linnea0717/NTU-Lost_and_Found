@@ -1,7 +1,7 @@
 """失物追蹤（api.md 第 5 節）：/api/me/tracks。
 
-追蹤由測試註冊的 Member 以 API 建立；通知由排程 notify_tracks（ticket 13）產生，
-這裡以 test_db 直接寫入 notification 準備資料，驗證仍經過 API。
+追蹤由測試註冊的 Member 以 API 建立；通知由排程 notify_tracks 產生（test_item_track_jobs.py），
+這裡以 test_db 直接寫入 notification，以指定的通知時間驗證列表的排序與格式。
 """
 
 from datetime import datetime, timedelta
@@ -198,7 +198,7 @@ _notification_serial = iter(range(900001, 999999))
 def notify(
     test_db: psycopg.Connection[Any], track_id: str, items: list[tuple[str, str]]
 ) -> list[str]:
-    """寫入通知（排程 notify_tracks 尚未實作），items 為 (item_id, 臺北時間)，回傳 notification_id。"""
+    """直接寫入通知，items 為 (item_id, 臺北時間)，回傳 notification_id。"""
     ids = []
     for item_id, at in items:
         notification_id = f"NOTI{next(_notification_serial)}"

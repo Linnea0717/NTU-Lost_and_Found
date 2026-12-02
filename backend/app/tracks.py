@@ -235,7 +235,7 @@ def replace_conditions(
 # 追蹤 mt 的條件是否符合物品 i（decisions.md「追蹤條件的比對語意」）：四種條件全部符合；
 # 同一種條件內的值符合任一即可；子表沒有列代表不限制。關鍵字以 position() 做不分大小寫的
 # 部分比對，不使用 LIKE，關鍵字中的 % 與 _ 照字面比對；description 為 NULL 時只比對 name。
-# 登記領回時設為 found 與排程 notify_tracks（ticket 13）共用。
+# 登記領回時設為 found 與排程 notify_tracks（jobs.py）共用。
 TRACK_MATCHES_ITEM = sql.SQL(
     """(
         (NOT EXISTS (SELECT 1 FROM track_item_types AS tt WHERE tt.track_id = mt.track_id)
