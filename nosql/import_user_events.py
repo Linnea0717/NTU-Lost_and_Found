@@ -1,6 +1,6 @@
 """
 把 data/user_events.jsonl 匯入 MongoDB（lost_and_found.user_event），會先清空再匯入並建立索引。
-連線字串放在 db/.env 的 MONGODB_URI。
+連線字串放在 repo 根目錄 .env 的 MONGODB_URI。
 """
 import os
 from pathlib import Path
@@ -18,8 +18,8 @@ def read_env(path):
             (l.split("=", 1) for l in path.read_text().splitlines() if "=" in l and not l.startswith("#"))}
 
 
-# 優先用 db/.env 的 MONGODB_URI；沒有的話用 Atlas onboarding 產生的 atlas-credentials.env
-env = read_env(ROOT / "db" / ".env")
+# 優先用根目錄 .env 的 MONGODB_URI；沒有的話用 Atlas onboarding 產生的 atlas-credentials.env
+env = read_env(ROOT / ".env")
 if "MONGODB_URI" in env:
     client = MongoClient(env["MONGODB_URI"])
 else:

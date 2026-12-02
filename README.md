@@ -11,14 +11,15 @@ NTU Lost & Found：臺大整合式失物招領平台（資料庫管理 115-1 期
 
 ```bash
 pip install -r requirements.txt   # 匯入 PostgreSQL 另需 psql
-cp db/.env.example db/.env   # 填入 DATABASE_URL 與 MONGODB_URI
+cp .env.example .env   # 填入 DATABASE_URL 與 MONGODB_URI
 ```
 
 1. 在 PostgreSQL 執行 `db/schema.sql` 建表
-2. 匯入資料（備份檔即 `data/db_csv/`，會先清空目標資料庫的所有資料表再整批匯入）。匯入目標必須以參數指定：
+2. 匯入資料（備份檔即 `data/db_csv/`，會先清空目標資料庫的所有資料表再整批匯入）。匯入目標必須以參數指定，例如 `.env` 的 `DATABASE_URL`：
    ```bash
-   ./db/import_csv.sh "$(grep '^DATABASE_URL=' db/.env | cut -d= -f2-)"
+   ./db/import_csv.sh "$(grep '^DATABASE_URL=' .env | cut -d= -f2-)"
    ```
+   本機 Docker 的資料庫在首次啟動時已自動匯入（見「本機資料庫」），不需執行這一步。
 3. 匯入 MongoDB 使用者行為紀錄並建立索引：
    ```bash
    python nosql/import_user_events.py

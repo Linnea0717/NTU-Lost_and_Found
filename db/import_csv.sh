@@ -2,8 +2,8 @@
 # 把 data/db_csv/*.csv 匯入 PostgreSQL（會先清空所有資料表再整批匯入，全部在同一個 transaction）
 #
 # 用法：./db/import_csv.sh <DATABASE_URL>
-#   匯入目標必須明確指定，避免誤清其他資料庫。例如匯入 Supabase（連線字串放在 db/.env）：
-#   ./db/import_csv.sh "$(grep '^DATABASE_URL=' db/.env | cut -d= -f2-)"
+#   匯入目標必須明確指定，避免誤清其他資料庫。例如匯入 repo 根目錄 .env 的 DATABASE_URL：
+#   ./db/import_csv.sh "$(grep '^DATABASE_URL=' .env | cut -d= -f2-)"
 set -euo pipefail
 
 if [[ $# -ne 1 || -z "$1" ]]; then
