@@ -50,6 +50,8 @@ uvicorn backend.app.main:app --reload
 
 開啟 http://localhost:8000/ 即為前端頁面，API 文件在 http://localhost:8000/docs。
 
+後端啟動後每分鐘自動執行販售排程（`start_sessions`、`end_sessions`、`expire_sales`，`api.md` 第 9 節），`.env` 設 `SCHEDULER_ENABLED=false` 可關閉。Admin 可以 `POST /api/admin/jobs/{job_name}/run` 立即執行一次；`APP_ENV=local` 時可帶 `now` 假設目前時間，例如 demo 付款逾期而不必等 7 天。
+
 ### 本機資料庫
 
 `docker-compose.yml` 提供與 Supabase 同版的 PostgreSQL 17，首次啟動時以 `db/schema.sql` 建表並匯入 `data/db_csv/`：

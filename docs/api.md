@@ -718,6 +718,10 @@ SELECT COUNT(*) FROM (
 
 - `job_name` 為 `notify_tracks`、`expire_tracks`、`overdue_items`、`start_sessions`、`end_sessions`、`expire_sales`，各 job 的內容見第 9 節。
 - `now` 用來假設目前時間，例如 demo「7 天未付款自動取消」而不必真的等 7 天。只在 `APP_ENV=local` 時接受，其他環境帶 `now` 回 `422 VALIDATION_FAILED`。
+- 帶 `now` 時，排程寫入的物品狀態歷程（`item_status.last_update_time`）也記為 `now`；`now` 早於該物品最後一筆歷程時，改記在最後一筆之後，歷程的最後一筆一定是 `current_status`。
+- `affected`：`expire_sales` 為轉為 `expired` 的交易筆數，`start_sessions`、`end_sessions` 為狀態有變的物品件數。
+- 同一 job 不會同時執行：排程或另一個手動觸發正在執行同一 job 時，等它結束後再執行。
+- `job_name` 不存在回 `404 NOT_FOUND`。
 
 ### 8.5 系統紀錄
 
@@ -742,5 +746,6 @@ SELECT COUNT(*) FROM (
   | `end_sessions` | 每分鐘 | 到達 `end_time` 的場次內尚無有效交易的物品，依第 6 節「物品的販售狀態」重新判斷：仍有其他未結束場次者維持 `selling` 或 `pending_sale`，否則轉 `overdue_pending` 或 `waiting_disposal` |
   | `expire_sales` | 每分鐘 | 超過 `payment_deadline` 的 `pending_payment` 交易轉 `expired`，物品依第 6 節規則處理 |
 
+- `start_sessions`、`end_sessions`、`expire_sales` 先查出候選物品或交易，再逐件在各自的 transaction 內鎖住物品（`SELECT ... FROM item WHERE item_id = %s FOR UPDATE`）、重新確認條件後更新；狀態沒有變化時不寫入 `item_status`，重複執行不產生多餘的歷程。`expire_sales` 依「物品 → 交易」的順序取得鎖，與預約、取消、確認付款相同（第 6 節 concurrent control）；若先整批 `UPDATE sales` 再處理物品，會與確認付款或取消互相 deadlock。
 - 上架時已要求場次在 `preserve_deadline` 之前開始（7.3），因此 `overdue_items` 不處理 `pending_sale`、`selling` 的物品，由 `end_sessions` 在最後一個場次結束時判斷。
 - 5 個分析 SQL：資料分析師不需登入，不提供 API，於報告與 demo 中直接執行。

@@ -14,10 +14,11 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import db
+from . import db, scheduler
 from .config import REPO_ROOT, get_settings
 from .errors import ApiError, FieldErrors, validation_failed
 from .routers import (
+    admin_jobs,
     auth,
     authority_items,
     authority_overdue,
@@ -154,7 +155,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if not value:
             raise RuntimeError(f"{name} 未設定：在 .env 填入任意長隨機字串（至少 32 bytes）")
     db.open_pool()
+    if settings.scheduler_enabled:
+        scheduler.start_scheduler()
     yield
+    scheduler.shutdown_scheduler()  # 等執行中的排程結束，才關閉連線池
     db.close_pool()
 
 
@@ -179,6 +183,7 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
     app.include_router(authority_sessions.router, prefix="/api")
     app.include_router(authority_overdue.router, prefix="/api")
     app.include_router(authority_sales.router, prefix="/api")
+    app.include_router(admin_jobs.router, prefix="/api")
     for router in extra_routers:
         app.include_router(router)
 

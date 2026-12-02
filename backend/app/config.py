@@ -16,8 +16,11 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
     )
 
+    # local 時，排程手動觸發可指定假設的目前時間（api.md 8.4）
     app_env: str = "local"
     database_url: str
+    # 後端啟動時是否自動執行排程（scheduler.py）；整合測試設為 false
+    scheduler_enabled: bool = True
 
     # 之後的 ticket 才會用到；未設定時為 None
     mongodb_uri: str | None = None

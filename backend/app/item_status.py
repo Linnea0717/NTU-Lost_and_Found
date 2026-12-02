@@ -37,13 +37,23 @@ def change_status(
     at 為狀態變更的時間，預設為 clock_timestamp()（執行當下的時間）。不用 now()：
     now() 在整個 transaction 內固定，同一 transaction 變更兩次會撞
     item_status 的 PK (item_id, last_update_time)。
+
+    寫入的時間不早於此物品最後一筆歷程（至少晚 1 微秒）：排程以假設的時間（at）執行時，
+    歷程仍依時間排序，最後一筆即為 current_status，也不會與既有的歷程撞 PK。
     """
     cur.execute(
         """
         INSERT INTO item_status (item_id, last_update_time, status)
-        VALUES (%s, COALESCE(%s, clock_timestamp()), %s)
+        SELECT %(item_id)s::varchar,
+               GREATEST(
+                   COALESCE(%(at)s::timestamptz, clock_timestamp()),
+                   MAX(last_update_time) + INTERVAL '1 microsecond'
+               ),
+               %(status)s
+        FROM item_status
+        WHERE item_id = %(item_id)s
         """,
-        (item_id, at, status),
+        {"item_id": item_id, "at": at, "status": status},
     )
     cur.execute(
         "UPDATE item SET current_status = %s WHERE item_id = %s",
