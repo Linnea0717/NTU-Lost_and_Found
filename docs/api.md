@@ -8,9 +8,11 @@
 | 驗證 | `Authorization: Bearer <JWT>` |
 | 更新語意 | 一律用 `PUT`，不用 `PATCH` |
 | 欄位命名 | snake_case |
-| 時間 | ISO 8601 含時區，例如 `2026-11-24T18:00:00+08:00` |
-| 多值屬性 | 陣列，例如 `"colors": ["黑", "灰"]` |
+| 時間 | ISO 8601 含時區，例如 `2026-11-24T18:00:00+08:00`；request 中不含時區的時間（例如 `datetime-local` 的 `2026-11-24T18:00`）視為臺北時間 |
+| 多值屬性 | 陣列，例如 `"colors": ["黑色", "灰色"]` |
 | 狀態值 | 回傳 schema 的 enum 字串（`claiming`、`pending_payment`…），中文標籤由前端對照 |
+
+前端頁面與 API 同源：後端同時提供 `frontend/` 的靜態檔案，前端以相對路徑 `/api` 呼叫，不需要 CORS。
 
 ### 成功與錯誤回應
 
@@ -67,12 +69,15 @@ SELECT COUNT(*) FROM (
 ) AS t;
 ```
 
+部分列表在 `meta` 另外附上各狀態或各類型的筆數（`status_counts`、`type_counts`），供前端的分頁籤顯示數字，各項同樣以 1000 為上限。
+
 ## 1. 回傳資料格式
 
 `data` 不直接回傳資料表的所有欄位，而是由下列格式組成，各 endpoint 標明回傳哪一種。
 
 - `users.passwd` 一律不回傳；`users.status` 只在 Admin API（`AdminUser`）回傳。公開 API 不回傳 `ITEM_RECLAIMED`、`ITEM_STATUS` 歷程與買家資料。
 - response 中的關聯物件（FK）以巢狀的 `...Ref` 物件呈現，例如 `"type": { "type_id": "TYPE17", "name": "水壺、水杯" }`；request body 只送 ID，例如 `"type_id": "TYPE17"`。
+- 顏色是例外：request 與 response 都以 `color.color_name` 字串表示，例如 `"colors": ["黑色"]`，由後端與 `color_id` 互轉。
 - 可為空的欄位一律出現，值為 `null`，不省略。
 - 標「計算」的欄位不存在資料表中，由後端算出。
 
@@ -83,6 +88,9 @@ SELECT COUNT(*) FROM (
 | `BuildingRef` | `building_id`、`name` |
 | `TypeRef` | `type_id`、`name` |
 | `AuthorityRef` | `user_id`、`user_name`、`building`（`BuildingRef`） |
+| `ItemRef` | `item_id`、`name` |
+| `SessionRef` | `session_id`、`start_time`、`end_time` |
+| `UserRef` | `user_id`、`user_name` |
 
 `AuthorityRef` 不含聯絡方式；需要顯示保管單位的 `email`、`phone_number` 時，以 `GET /api/authorities/{authority_id}` 取得 `Authority`。
 
@@ -100,12 +108,14 @@ SELECT COUNT(*) FROM (
 
 | 格式 | 欄位 |
 | --- | --- |
-| `ItemSummary` | `item_id`、`name`、`type`（`TypeRef`）、`colors`、`found_time`、`record_time`、`found_building`（`BuildingRef`）、`found_floor`、`authority`（`AuthorityRef`）、`current_status` |
-| `ItemDetail` | `ItemSummary` 加上 `description`、`location_description`、`claim_deadline`（計算：`record_time + max_claim_days`） |
+| `ItemSummary` | `item_id`、`name`、`type`（`TypeRef`）、`colors`、`found_time`、`record_time`、`found_building`（`BuildingRef`）、`found_floor`、`authority`（`AuthorityRef`）、`current_status`、`claim_deadline`（計算：`record_time + max_claim_days`） |
+| `ItemDetail` | `ItemSummary` 加上 `description`、`location_description` |
 | `AuthorityItemDetail` | `ItemDetail` 加上 `status_history`（`StatusHistoryEntry[]`）、`reclaimed`（`ReclaimedInfo`，未領回為 `null`）、`listings`（`ListingRef[]`）、`preserve_deadline`（計算：`record_time + max_preserve_days`，沒有 `SELL_RULE` 紀錄的類別為 `null`） |
 | `StatusHistoryEntry` | `status`、`last_update_time` |
-| `ReclaimedInfo` | `claimant_student_id`、`claimant_name`、`claimant_phone_number`、`claimant_id_last4`、`reclaimed_time` |
+| `ReclaimedInfo` | `claimant_user_id`（以認領碼連結的會員，未連結為 `null`）、`claimant_student_id`、`claimant_name`、`claimant_phone_number`、`claimant_id_last4`、`reclaimed_time` |
 | `ListingRef` | `session_id`、`start_time`、`end_time`、`selling_name`、`price` |
+| `OverdueItem` | `ItemSummary` 加上 `overdue_action`（物品類別的處理方式）、`preserve_deadline`、`active_sessions`（`SessionRef[]`，此物品已上架且尚未結束的場次） |
+| `DisposalItem` | `ItemSummary` 加上 `overdue_action`、`waiting_since`（轉為 `waiting_disposal` 的時間，取自 `ITEM_STATUS`） |
 
 `status_history` 依 `last_update_time` 排序，`listings` 是該物品歷次上架的場次，依 `start_time` 排序。兩者每件物品通常只有數筆，與物品資料由同一支 API 回傳。
 
@@ -116,7 +126,7 @@ SELECT COUNT(*) FROM (
   "item_id": "ITEM1201291",
   "name": "黑色折疊傘",
   "type": { "type_id": "TYPE18", "name": "雨傘" },
-  "colors": ["黑"],
+  "colors": ["黑色"],
   "found_time": "2026-08-20T14:30:00+08:00",
   "record_time": "2026-08-20T16:05:00+08:00",
   "found_building": { "building_id": "BD014", "name": "總圖書館" },
@@ -127,9 +137,9 @@ SELECT COUNT(*) FROM (
     "building": { "building_id": "BD014", "name": "總圖書館" }
   },
   "current_status": "sold",
+  "claim_deadline": "2026-09-19T16:05:00+08:00",
   "description": "握把有貼紙",
   "location_description": "自習區靠窗座位",
-  "claim_deadline": "2026-09-19T16:05:00+08:00",
 
   "status_history": [
     { "status": "claiming", "last_update_time": "2026-08-20T16:05:00+08:00" },
@@ -157,8 +167,9 @@ SELECT COUNT(*) FROM (
 
 | 格式 | 欄位 |
 | --- | --- |
-| `Track` | `track_id`、`types`（`TypeRef[]`）、`buildings`（`BuildingRef[]`）、`keywords`、`colors`、`created_at`、`expires_at`、`status`（`active`、`paused`、`expired`、`found`）、`notified_count`（計算） |
+| `Track` | `track_id`、`types`（`TypeRef[]`）、`buildings`（`BuildingRef[]`）、`keywords`、`colors`、`created_at`、`expires_at`、`status`（`active`、`paused`、`expired`、`found`）、`notified_count`（計算）、`recent_notifications`（`NotificationBrief[]`，最近 5 筆，依 `notify_date` 新到舊） |
 | `Notification` | `notification_id`、`notify_date`、`item`（`ItemSummary`） |
+| `NotificationBrief` | `notification_id`、`notify_date`、`item`（`ItemRef`） |
 | `MyReclaimed` | `item`（`ItemSummary`）、`reclaimed_time` |
 
 `types`／`buildings`／`keywords`／`colors` 為空陣列，代表該條件不限制。
@@ -167,15 +178,33 @@ SELECT COUNT(*) FROM (
 
 | 格式 | 欄位 |
 | --- | --- |
-| `SessionSummary` | `session_id`、`authority`（`AuthorityRef`）、`start_time`、`end_time`、`phase`（計算：`upcoming`、`ongoing`、`ended`）、`item_count`（計算） |
+| `SessionSummary` | `session_id`、`authority`（`AuthorityRef`）、`start_time`、`end_time`、`phase`（計算：`upcoming`、`ongoing`、`ended`）、`item_count`（計算）、`sold_count`（計算：此場次 `completed` 的交易數） |
 | `SessionDetail` | `SessionSummary` 加上 `items`（`SellingItemSummary[]`） |
-| `SellingItemSummary` | `item_id`、`session_id`、`selling_name`、`photo_url`、`price`、`availability`（計算：`available`、`reserved`、`sold`） |
-| `SellingItemDetail` | `SellingItemSummary` 加上 `session`（`SessionSummary`）、`type`（`TypeRef`）、`colors`、`description`、`my_sale`（`Sale` 或 `null`） |
-| `Sale` | `sale_id`、`item_id`、`session_id`、`selling_name`、`photo_url`、`price`、`authority`（`AuthorityRef`，付款與取貨的單位）、`order_time`、`payment_deadline`（計算：`order_time + 7 天`）、`pickup_time`、`status`（`pending_payment`、`completed`、`cancelled`、`expired`） |
+| `SellingItemSummary` | `item_id`、`session_id`、`selling_name`、`photo_url`、`price`、`type`（`TypeRef`）、`description`、`availability`（計算：`available`、`reserved`、`sold`） |
+| `SellingItemDetail` | `SellingItemSummary` 加上 `session`（`SessionSummary`）、`colors`、`my_sale`（`Sale` 或 `null`） |
+| `Sale` | `sale_id`、`item_id`、`session`（`SessionRef`）、`selling_name`、`photo_url`、`price`、`type`（`TypeRef`）、`authority`（`AuthorityRef`，付款與取貨的單位）、`order_time`、`payment_deadline`（計算：`order_time + 7 天`）、`pickup_time`、`status`（`pending_payment`、`completed`、`cancelled`、`expired`） |
 | `AuthoritySale` | `Sale` 加上 `buyer`（`user_id`、`user_name`、`phone_number`、`email`） |
 
-- `availability`：`reserved` 代表有 `pending_payment` 交易，`sold` 代表有 `completed` 交易。
+- 同一件物品可以同時上架在多個場次（見 7.3）。`availability` 以「此場次」的交易判斷：`reserved` 代表此場次有 `pending_payment` 交易，`sold` 代表此場次有 `completed` 交易。
+- 物品在其他場次已有 `pending_payment` 或 `completed` 交易時，不出現在此場次的 `items` 中，也不計入 `item_count`。
 - `my_sale`：登入的 Member 對此商品有 `pending_payment` 或 `completed` 交易時為該筆 `Sale`，否則為 `null`；未登入時一律為 `null`。前端據此顯示「預約」「待付款」或「已購買」。
+
+### 系統紀錄
+
+| 格式 | 欄位 |
+| --- | --- |
+| `LogEntry` | `time`、`type`（`item`、`sale`、`reclaim`、`track`）、`event`（見下表）、`item`（`ItemRef` 或 `null`）、`sale_id`、`track_id`、`status`、`claimant_name`、`actor`（`UserRef`） |
+
+| `type` | `event` | 來源 | `time` | `actor` | 其他欄位 |
+| --- | --- | --- | --- | --- | --- |
+| `item` | `item_status` | `ITEM_STATUS` | `last_update_time` | 保管單位 | `status`：變更後的狀態 |
+| `sale` | `sale_ordered` | `SALES` | `order_time` | 買家 | `sale_id` |
+| `sale` | `sale_picked_up` | `SALES` | `pickup_time` | 場次的保管單位 | `sale_id` |
+| `reclaim` | `reclaimed` | `ITEM_RECLAIMED` | `reclaimed_time` | 保管單位 | `claimant_name` |
+| `track` | `track_created` | `MEMBER_TRACK` | `created_at` | 會員 | `track_id`，`item` 為 `null` |
+| `track` | `notification_sent` | `NOTIFICATION` | `notify_date` | 會員 | `track_id` |
+
+不適用的欄位為 `null`。`SALES` 沒有記錄付款、取消、逾期的時間，因此交易只有預約與取貨兩種事件。
 
 ## 2. 帳號（共用）
 
@@ -190,7 +219,10 @@ SELECT COUNT(*) FROM (
 | DELETE | `/api/me` | 我的帳號頁：刪除帳號 | Member | — | `null` |
 
 - 註冊的新資料 `role` 固定為 `member`。Authority 帳號由 Admin 建立（8.1），Admin 帳號以 seed SQL 建立。
-- 刪除帳號為 soft delete，設 `users.status = deleted`；登入時 `users.status = deleted` 者拒絕。Authority 與 Admin 不能自行刪除帳號，Authority 帳號由 Admin 停用。
+- 登入：帳號不存在或密碼錯誤一律回 `401 INVALID_CREDENTIALS`，不透露 email 是否已註冊；密碼正確但 `users.status = deleted` 時回 `403 ACCOUNT_DISABLED`。
+- 刪除帳號為 soft delete，設 `users.status = deleted`。Authority 與 Admin 不能自行刪除帳號，Authority 帳號由 Admin 停用。
+- 密碼至少 8 個字元；`PUT /api/me/password` 的 `old_passwd` 不正確或 `new_passwd` 與舊密碼相同時，回 `422 VALIDATION_FAILED`。
+- Authority 的 `user_name` 為處室名稱，由 Admin 修改（8.1）；Authority 以 `PUT /api/me` 送出與原本不同的 `user_name` 時回 `422 VALIDATION_FAILED`。
 - `PUT /api/me`、`POST /api/auth/register` 的 `email` 或 `phone_number` 與其他帳號重複時，回 `422 VALIDATION_FAILED`，`errors` 的 key 為重複的欄位。
 - `phone_number` 只能是數字（DB CHECK `^[0-9]+$`）。後端先移除 `-` 與空白再驗證，例如 `0912-345-678` 存為 `0912345678`；`ITEM_RECLAIMED.claimant_phone_number` 同一規則。
 - 前端依 `user.role` 切換顯示的功能。
@@ -220,12 +252,15 @@ SELECT COUNT(*) FROM (
 | --- | --- | --- | --- | --- |
 | GET | `/api/buildings` | 建築物選項 | — | `Building[]` |
 | GET | `/api/types` | 物品類別選項 | — | `Type[]` |
-| GET | `/api/colors` | 顏色選項 | — | `string[]`，例如 `["黑", "白", "紅"]` |
+| GET | `/api/colors` | 顏色選項 | — | `string[]`，依 `color_id` 排序，例如 `["黑色", "白色", "藍色"]` |
+| GET | `/api/buildings/claiming-counts` | 依地點搜尋頁：各建築物招領中的物品數 | — | `{ "BD014": 12, "BD305": 3, ... }` |
+| GET | `/api/types/claiming-counts` | 依類別搜尋頁：各類別招領中的物品數 | — | `{ "TYPE18": 30, ... }` |
 
-- 顏色清單由後端定義；寫入物品與追蹤時，後端驗證顏色必須在清單內。
+- 顏色選項取自 `color` 資料表；寫入物品與追蹤時，顏色名稱不在表中回 `422 VALIDATION_FAILED`。
 - 建築物、類別、顏色幾乎不變，前端可在啟動時抓一次快取，作為篩選選項與表單的下拉選單。
+- 招領中件數隨物品登記與領回變動，與上述清單分開提供，前端不快取。只列出件數大於 0 的 `building_id`、`type_id`。
 - `{authority_id}` 即 Authority 的 `user_id`，前端從物品、場次、交易中的 `authority.user_id` 取得。
-- 校園地圖：地圖區塊與 `building_id` 的對照由前端以 JSON 維護，後端不提供地圖資料。點擊建築物後以 `GET /api/items?building_id=` 查詢該建築物的物品。
+- 校園地圖：地圖區塊與 `building_id` 的對照由前端以 JSON 維護，後端不提供地圖資料。點擊建築物後以 `GET /api/items?building_id=&status=claiming` 查詢該建築物的物品。
 
 ## 4. 遺失物查詢（公開）
 
@@ -239,12 +274,13 @@ SELECT COUNT(*) FROM (
 
 | 參數 | 說明 |
 | --- | --- |
-| `q` | 關鍵字，比對 `name`、`description` |
+| `q` | 關鍵字，比對 `item.name`、`item.description`、`item.location_description` 與類別名稱 `type.name`，不分大小寫的部分比對 |
 | `type_id` | 可多選：`type_id=TYPE01&type_id=TYPE02` |
-| `color` | 可多選 |
+| `color` | 可多選，顏色名稱 |
 | `building_id` | 可多選；地圖點建築物時帶單一值 |
-| `status` | 可多選，任一 `current_status`；不帶則不限狀態 |
-| `found_from`、`found_to` | 拾獲日期區間 |
+| `floor` | 拾獲樓層，例如 `3F`、`B1`，不分大小寫的完全比對 |
+| `status` | 可多選，任一 `current_status`；不帶或為 `all` 時不限狀態 |
+| `found_from`、`found_to` | 拾獲日期區間（臺北時間的日期，含頭尾兩天） |
 | `sort` | `record_time_desc`（預設）、`found_time_desc` |
 | `page`、`page_size` | 分頁 |
 
@@ -252,7 +288,7 @@ SELECT COUNT(*) FROM (
 
 公開 API 允許查詢所有狀態，`status` 不帶時不篩選。
 
-- 歷史資料中多數物品已是 `reclaimed`、`disposed`，前端篩選器宜預設勾選 `claiming`，由使用者自行放寬，否則列表會被舊物品佔滿。
+- 歷史資料中多數物品已是 `reclaimed`、`disposed`，前端篩選器預設為 `claiming`，由使用者自行放寬，否則列表會被舊物品佔滿。
 - 公開詳情只回 `current_status`，不回 `ITEM_RECLAIMED` 的領回者資料與 `ITEM_STATUS` 歷程；這兩者只在 Authority API 中提供。
 
 ### NoSQL 行為紀錄
@@ -265,7 +301,7 @@ SELECT COUNT(*) FROM (
 
 前端在 `sessionStorage` 產生 12 碼 hex 的 `session_key`，每個 request 以 `X-Session-Key` header 帶上，未登入者的行為也能串成同一個 session。`device` 由後端解析 `User-Agent` 判定。
 
-## 5. 失物追蹤（Member）
+## 5. 失物追蹤與找回紀錄（Member）
 
 | Method | Path | 用途 | Request | 回傳 `data` |
 | --- | --- | --- | --- | --- |
@@ -276,14 +312,15 @@ SELECT COUNT(*) FROM (
 | PUT | `/api/me/tracks/{track_id}` | 追蹤設定頁：修改追蹤條件 | 同 `POST` | `Track` |
 | PUT | `/api/me/tracks/{track_id}/status` | 追蹤設定頁：暫停或恢復追蹤 | `{ "status": "paused" }` 或 `"active"` | `Track` |
 | DELETE | `/api/me/tracks/{track_id}` | 追蹤設定頁：刪除追蹤 | — | `null` |
+| POST | `/api/me/claim-code` | 我的帳號頁：臨櫃認領時出示的認領碼 | — | `{ user_id, claim_code, expires_at }` |
 | GET | `/api/me/reclaimed` | 我的帳號頁：找回紀錄 | — | `MyReclaimed[]`（分頁） |
 
 - `expired` 的追蹤不可修改，也不可恢復為 `active`，回 `409 TRACK_EXPIRED`。
-- 登記領回時，系統以領回者電話比對帳號，該帳號中符合此物品特徵的追蹤自動設為 `found`。
+- `duration_days` 為 1～180。
 - 修改條件後，已通知的物品仍保留在通知列表中，可能不符合新條件；新條件只用於之後新登記的物品。
 - 修改 `duration_days` 時，`expires_at` 仍以原 `created_at` 計算。
 - 刪除追蹤時，其通知紀錄一併刪除。
-- 找回紀錄以 `users.phone_number` 比對 `ITEM_RECLAIMED.claimant_phone_number`，只回傳物品摘要與領回時間，不回傳 `ReclaimedInfo` 的領回者資料。點開單筆時以 `GET /api/items/{item_id}` 取得物品詳情。
+- 追蹤列表以 `recent_notifications` 顯示最近的通知；超過 5 筆時，以 `GET /api/me/tracks/{track_id}/notifications` 取得完整列表。
 
 ```json
 // POST /api/me/tracks
@@ -291,7 +328,7 @@ SELECT COUNT(*) FROM (
   "type_ids": ["TYPE18"],
   "building_ids": ["BD014", "BD305"],
   "keywords": ["雨傘", "折疊"],
-  "colors": ["黑", "深藍"],
+  "colors": ["黑色", "藍黑色"],
   "duration_days": 30
 }
 
@@ -301,26 +338,49 @@ SELECT COUNT(*) FROM (
   "types": [{ "type_id": "TYPE18", "name": "雨傘" }],
   "buildings": [{ "building_id": "BD014", "name": "總圖書館" }, { "building_id": "BD305", "name": "辜振甫圖書館（社科圖）" }],
   "keywords": ["雨傘", "折疊"],
-  "colors": ["黑", "深藍"],
+  "colors": ["黑色", "藍黑色"],
   "created_at": "2026-11-24T10:00:00+08:00",
   "expires_at": "2026-12-25T00:00:00+08:00",
   "status": "active",
-  "notified_count": 0
+  "notified_count": 0,
+  "recent_notifications": []
 }
 ```
 
 空陣列代表該條件不限制。`expires_at` 由後端計算：建立日（臺北時間）加 `duration_days` 再加 1 天的 00:00（`+08:00`），即從建立日隔天開始計算。例如 11/24 建立、30 天，到期為 `2026-12-25T00:00:00+08:00`。
 
+### 認領碼與找回紀錄
+
+會員到保管單位領回物品時，可出示認領碼，讓這筆領回紀錄連結到自己的帳號：
+
+1. 會員在「我的帳號」頁呼叫 `POST /api/me/claim-code`，畫面顯示 `user_id` 與 6 位數的 `claim_code`。
+2. Authority 照常核對身分與物品特徵，登記領回時另填 `claimant_user_id` 與 `claim_code`（7.1）。
+3. 驗證通過時，後端把會員寫入 `ITEM_RECLAIMED.claimant_user_id`，並把該會員符合此物品特徵的 `active`、`paused` 追蹤設為 `found`。
+
+```json
+// POST /api/me/claim-code
+// 200
+{ "user_id": "USER1036", "claim_code": "482913", "expires_at": "2026-12-02T15:20:00+08:00" }
+```
+
+- `claim_code` 為後端以密鑰對 `user_id` 與 10 分鐘時間區間計算的 HMAC，不儲存於資料庫；在 `expires_at` 前有效，有效期內重複呼叫得到相同的碼。
+- 認領碼不是領回的條件：沒有帳號或沒有出示認領碼的人照常領回，`claimant_user_id` 為 `null`。
+- 找回紀錄（`GET /api/me/reclaimed`）列出 `claimant_user_id` 為自己的領回紀錄，只回傳物品摘要與領回時間，不回傳 `ReclaimedInfo` 的領回者資料。點開單筆時以 `GET /api/items/{item_id}` 取得物品詳情。
+
 ## 6. 販售場次與預約（公開瀏覽，Member 預約）
 
 | Method | Path | 用途 | 權限 | Request | 回傳 `data` |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/sessions` | 販售場次列表頁 | 公開 | `?phase=upcoming\|ongoing\|ended`、`?authority_id=` 可篩 | `SessionSummary[]`（分頁） |
+| GET | `/api/sessions` | 販售場次列表頁 | 公開 | `?phase=`（可多選：`upcoming`、`ongoing`、`ended`）、`?authority_id=` 可篩 | `SessionSummary[]`（分頁） |
 | GET | `/api/sessions/{session_id}` | 販售場次詳情頁：場次資訊與商品列表 | 公開 | — | `SessionDetail` |
 | GET | `/api/sessions/{session_id}/items/{item_id}` | 販售商品詳情頁：商品資訊、是否已被預約、我的預約狀態 | 公開 | — | `SellingItemDetail` |
 | POST | `/api/sessions/{session_id}/items/{item_id}/reserve` | 販售商品詳情頁：搶購預約 | Member | — | `Sale` |
-| GET | `/api/me/sales` | 逾期拍賣頁：我的預約與交易狀態 | Member | `?status=` 可篩 | `Sale[]`（分頁） |
+| GET | `/api/me/sales` | 逾期拍賣頁：我的預約與交易狀態 | Member | `?status=` 可篩 | `Sale[]`（分頁，`meta.status_counts`） |
 | POST | `/api/me/sales/{sale_id}/cancel` | 逾期拍賣頁：取消預約（僅 `pending_payment` 可取消） | Member | — | `Sale` |
+
+- `GET /api/sessions` 依 `ongoing`、`upcoming`、`ended` 的順序排列，同一階段內依 `start_time` 由早到晚。拍賣會列表與保管單位頁帶 `phase=ongoing&phase=upcoming`。
+- 商品在其他場次已被預約或售出時，`GET /api/sessions/{session_id}/items/{item_id}` 回 `404 ITEM_RESERVED_ELSEWHERE`。
+- `GET /api/me/sales` 的 `meta.status_counts` 為各 `sales.status` 的筆數，例如 `{ "pending_payment": 1, "completed": 3, "cancelled": 0, "expired": 1 }`，不受 `status` 篩選影響。
 
 ```json
 // GET /api/sessions/SESSION49001
@@ -335,6 +395,7 @@ SELECT COUNT(*) FROM (
   "end_time": "2026-12-01T18:00:00+08:00",
   "phase": "ongoing",
   "item_count": 1,
+  "sold_count": 0,
   "items": [
     {
       "item_id": "ITEM1201291",
@@ -342,6 +403,8 @@ SELECT COUNT(*) FROM (
       "selling_name": "黑色折疊傘",
       "photo_url": "https://pub-....r2.dev/SESSION49001/ITEM1201291.jpg",
       "price": 50,
+      "type": { "type_id": "TYPE18", "name": "雨傘" },
+      "description": "握把有貼紙",
       "availability": "available"
     }
   ]
@@ -355,10 +418,15 @@ SELECT COUNT(*) FROM (
 {
   "sale_id": "SALE49002",
   "item_id": "ITEM1201291",
-  "session_id": "SESSION49001",
+  "session": {
+    "session_id": "SESSION49001",
+    "start_time": "2026-12-01T12:00:00+08:00",
+    "end_time": "2026-12-01T18:00:00+08:00"
+  },
   "selling_name": "黑色折疊傘",
   "photo_url": "https://pub-....r2.dev/SESSION49001/ITEM1201291.jpg",
   "price": 50,
+  "type": { "type_id": "TYPE18", "name": "雨傘" },
   "authority": {
     "user_id": "USER0049",
     "user_name": "總圖一樓服務台",
@@ -374,27 +442,40 @@ SELECT COUNT(*) FROM (
 { "success": false, "message": "此物品已被其他人預約", "code": "ITEM_ALREADY_RESERVED" }
 ```
 
-其他錯誤碼：`SESSION_NOT_STARTED`、`SESSION_ENDED`（`422`）。多人同時預約同一件物品時，只有一人成功，其餘收到 `409 ITEM_ALREADY_RESERVED`。預約成功後物品的 `current_status` 為 `pending_payment`。
+其他錯誤碼：`SESSION_NOT_STARTED`、`SESSION_ENDED`（`422`）。多人同時預約同一件物品時，只有一人成功，其餘收到 `409 ITEM_ALREADY_RESERVED`；同一件物品同時上架在多個場次時，不論從哪個場次預約，也只有一人成功。預約成功後物品的 `current_status` 為 `pending_payment`。
+
+### 物品的販售狀態
+
+同一件物品可以同時上架在多個場次。尚無有效交易（`pending_payment`、`completed`）時，物品的狀態由它的上架場次決定：
+
+| 條件 | `current_status` |
+| --- | --- |
+| 有進行中的場次 | `selling` |
+| 沒有進行中、但有尚未開始的場次 | `pending_sale` |
+| 沒有未結束的場次，且未超過 `preserve_deadline` | `overdue_pending` |
+| 沒有未結束的場次，且已超過 `preserve_deadline` | `waiting_disposal` |
+
+上架、下架、刪除場次、場次開始與結束、交易取消與逾期後，後端都依此表重新判斷物品狀態；狀態有變時，在同一個 transaction 內 INSERT `ITEM_STATUS` 並 UPDATE `ITEM.current_status`。
 
 ### 交易結束與物品狀態
 
 | 事件 | `sales.status` | 物品 `current_status` |
 | --- | --- | --- |
 | Authority 確認付款 | `pending_payment` → `completed` | `sold` |
-| Member 取消預約（`POST /api/me/sales/{sale_id}/cancel`） | `pending_payment` → `cancelled` | 依下方規則 |
-| 超過 `payment_deadline` 未付款（排程 `expire_sales`） | `pending_payment` → `expired` | 依下方規則 |
+| Member 取消預約（`POST /api/me/sales/{sale_id}/cancel`） | `pending_payment` → `cancelled` | 依「物品的販售狀態」重新判斷 |
+| 超過 `payment_deadline` 未付款（排程 `expire_sales`） | `pending_payment` → `expired` | 依「物品的販售狀態」重新判斷 |
 
-交易取消或逾期後，物品的狀態：
-
-- 場次尚未結束：回到 `selling`，`availability` 回到 `available`，可再被預約。
-- 場次已結束，且未超過 `preserve_deadline`：回到 `overdue_pending`，可安排到其他場次。
-- 場次已結束，且已超過 `preserve_deadline`：轉為 `waiting_disposal`。
-
-場次結束時（排程 `end_sessions`），場次內仍為 `selling` 的物品依同樣規則轉為 `overdue_pending` 或 `waiting_disposal`。已有 `pending_payment` 交易的物品不受場次結束影響，交易依原 `payment_deadline` 繼續處理。
+例如交易取消時，若物品所在的場次仍在進行，物品回到 `selling` 並可再被預約；若所有場次都已結束，則依 `preserve_deadline` 轉為 `overdue_pending` 或 `waiting_disposal`。已有 `pending_payment` 交易的物品不受場次結束影響，交易依原 `payment_deadline` 繼續處理。
 
 ### concurrent control
 
-後端保證同時預約同一件物品時，後到者收到 `409 ITEM_ALREADY_RESERVED`。`GET /api/sessions/{id}` 與商品詳情每次回傳當下的 `availability`；前端可在收到 `409` 後重新取得，或定時 polling 更新畫面。
+預約在同一個 transaction 內進行：
+
+1. `SELECT ... FROM item WHERE item_id = %s FOR UPDATE` 鎖住該物品，同一物品的其他預約在此等待。
+2. 確認場次進行中、物品上架在此場次，且 `current_status = 'selling'`；不符時回 `409 ITEM_ALREADY_RESERVED`（或場次未開始、已結束的 `422`）。
+3. INSERT `SALES`，物品轉為 `pending_payment`，commit 後釋放鎖。
+
+後到的請求在步驟 1 等到鎖之後，會讀到已更新的 `pending_payment`，因此收到 `409`。鎖定的單位是物品而非 `(item_id, session_id)`，所以物品同時上架在多個場次時一樣只有一人成功。`GET /api/sessions/{id}` 與商品詳情每次回傳當下的 `availability`；前端可在收到 `409` 後重新取得，或定時 polling 更新畫面。
 
 ## 7. Authority 管理
 
@@ -411,24 +492,24 @@ SELECT COUNT(*) FROM (
 | POST | `/api/authority/items/{item_id}/reclaim` | 認領登記：登錄領回者資料，物品轉為 `reclaimed` | 見下方範例 | `AuthorityItemDetail` |
 | POST | `/api/authority/items/{item_id}/dispose` | 待處置清單：登記已完成處置，`waiting_disposal` → `disposed` | — | `AuthorityItemDetail` |
 
-新登錄物品的 `current_status` 為 `claiming`。`record_time` 預設為現在，`authority_id` 取自登入者，不由前端傳。
+新登錄物品的 `current_status` 為 `claiming`。`record_time` 預設為現在，`authority_id` 取自登入者，不由前端傳。`found_time` 不得晚於現在，否則回 `422 VALIDATION_FAILED`。
 
 各操作允許的物品狀態，不符時回 `409 INVALID_ITEM_STATUS`：
 
 | 操作 | 允許的 `current_status` |
 | --- | --- |
 | 修改物品資料（`PUT`） | `claiming` |
-| 登記領回（`reclaim`） | `claiming`、`overdue_pending` |
+| 登記領回（`reclaim`） | `claiming` |
 | 登記處置（`dispose`） | `waiting_disposal` |
 
-物品上架到場次（`pending_sale`）之後即不可登記領回。每件物品最多一筆 `ITEM_RECLAIMED`。
+超過招領期限（`overdue_pending` 之後）即不可登記領回。每件物品最多一筆 `ITEM_RECLAIMED`。
 
 ```json
 // POST /api/authority/items
 {
   "name": "黑色折疊傘",
   "type_id": "TYPE18",
-  "colors": ["黑"],
+  "colors": ["黑色"],
   "description": "握把有貼紙",
   "found_time": "2026-11-20T14:30:00+08:00",
   "found_building_id": "BD014",
@@ -444,41 +525,57 @@ SELECT COUNT(*) FROM (
   "claimant_phone_number": "0912345678",
   "claimant_student_id": "B13705099",
   "claimant_id_last4": "1234",
-  "reclaimed_time": "2026-11-24T15:00:00+08:00"
+  "reclaimed_time": "2026-11-24T15:00:00+08:00",
+  "claimant_user_id": "USER1036",
+  "claim_code": "482913"
 }
 ```
+
+- `claimant_user_id` 與 `claim_code` 為選填，必須同時提供或同時省略；認領碼的用途見第 5 節。
+- 認領碼不符或已過期時回 `422 CLAIM_CODE_INVALID`，整筆領回不寫入；Authority 可請認領者重新產生，或省略這兩個欄位照常登記。
 
 ### 7.2 逾期處理清單
 
 | Method | Path | 用途 | Request | 回傳 `data` |
 | --- | --- | --- | --- | --- |
-| GET | `/api/authority/overdue` | 逾期處理頁：今日可安排上架的物品（`overdue_pending` 且類別 `overdue_action = sell`） | `?list=sellable` | `ItemSummary[]`（分頁） |
-| GET | `/api/authority/overdue` | 逾期處理頁：待處置的物品（`waiting_disposal`） | `?list=disposal` | `ItemSummary[]`（分頁） |
+| GET | `/api/authority/overdue` | 拍賣會頁：逾期物品（自己保管、狀態為 `overdue_pending`、`pending_sale`、`selling`） | `?list=sellable` | `OverdueItem[]`（分頁） |
+| GET | `/api/authority/overdue` | 場次管理頁：可加入此場次的逾期物品 | `?list=sellable&session_id=` | `OverdueItem[]`（分頁） |
+| GET | `/api/authority/overdue` | 待處置頁：待處置的物品（`waiting_disposal`） | `?list=disposal` | `DisposalItem[]`（分頁） |
+
+- `?list=sellable` 包含類別不可販售的物品，前端以 `overdue_action` 判斷是否顯示「加入場次」；依 `preserve_deadline` 由近到遠排序，沒有 `preserve_deadline` 的排最後。
+- 帶 `session_id` 時只列出可加入該場次的物品：類別 `overdue_action = sell`、尚未上架在此場次，且 `preserve_deadline` 晚於該場次的 `start_time`。
+- `?list=disposal` 依 `waiting_since` 由早到晚排序。
 
 ### 7.3 販售場次與上架
 
 | Method | Path | 用途 | Request | 回傳 `data` |
 | --- | --- | --- | --- | --- |
-| GET | `/api/authority/sessions` | 逾期拍賣管理頁：列出自己的場次 | `?phase=` 可篩 | `SessionSummary[]`（分頁） |
+| GET | `/api/authority/sessions` | 逾期拍賣管理頁：列出自己的場次 | `?phase=`（可多選） | `SessionSummary[]`（分頁） |
 | POST | `/api/authority/sessions` | 逾期拍賣管理頁：建立場次 | `start_time`、`end_time` | `SessionDetail` |
 | GET | `/api/authority/sessions/{session_id}` | 場次管理頁：場次資訊與已上架商品 | — | `SessionDetail` |
 | PUT | `/api/authority/sessions/{session_id}` | 場次管理頁：修改場次時間 | `start_time`、`end_time`（僅開始前） | `SessionDetail` |
 | DELETE | `/api/authority/sessions/{session_id}` | 場次管理頁：刪除場次 | —（僅開始前） | `null` |
-| POST | `/api/authority/sessions/{session_id}/items` | 場次管理頁：上架物品，物品轉為 `pending_sale` | `item_id`、`selling_name`、`price` | `SellingItemSummary` |
+| POST | `/api/authority/sessions/{session_id}/items` | 場次管理頁：上架物品 | `item_id`、`selling_name`、`price` | `SellingItemSummary` |
 | PUT | `/api/authority/sessions/{session_id}/items/{item_id}` | 場次管理頁：修改刊登名稱與價格 | `selling_name`、`price`（僅開始前） | `SellingItemSummary` |
 | PUT | `/api/authority/sessions/{session_id}/items/{item_id}/photo` | 場次管理頁：上傳或替換商品照片 | multipart，欄位 `photo`（僅開始前） | `SellingItemSummary` |
-| DELETE | `/api/authority/sessions/{session_id}/items/{item_id}` | 場次管理頁：下架物品，物品回到 `overdue_pending` | —（僅開始前） | `null` |
+| DELETE | `/api/authority/sessions/{session_id}/items/{item_id}` | 場次管理頁：下架物品 | —（僅開始前） | `null` |
 
-場次開始後的修改一律回 `409 SESSION_LOCKED`。上架時 `photo_url` 為 `null`，照片另外上傳。
+- 場次開始後的修改一律回 `409 SESSION_LOCKED`。
+- 建立或修改場次時，`start_time` 須晚於現在、`end_time` 須晚於 `start_time`，否則回 `422 VALIDATION_FAILED`。
+- `price` 須為 0 以上的整數。
+- 上架時 `photo_url` 為 `null`，照片以 `photo` endpoint 另外上傳。前端規定照片必傳，上架後接著上傳照片；後端不強制。
+- 場次管理頁的 `SessionDetail.items` 列出此場次所有上架的物品，包含在其他場次已被預約者；物品狀態以 `GET /api/authority/items/{item_id}` 查詢。
 
 上架物品的條件：
 
 - 物品由目前登入的 Authority 保管，否則回 `403`。
-- 物品的 `current_status` 為 `overdue_pending`，否則回 `409 INVALID_ITEM_STATUS`。
+- 物品的 `current_status` 為 `overdue_pending`、`pending_sale` 或 `selling`，否則回 `409 INVALID_ITEM_STATUS`。
 - 物品類別的 `overdue_action` 為 `sell`，否則回 `422 ITEM_NOT_SELLABLE`。
 - 場次尚未開始，否則回 `409 SESSION_LOCKED`。
+- 物品尚未上架在此場次，否則回 `409 ALREADY_LISTED`。
+- 場次的 `start_time` 早於物品的 `preserve_deadline`，否則回 `422 PRESERVE_DEADLINE_PASSED`。
 
-上架後物品轉為 `pending_sale`，因此同一件物品同時只會在一個場次中。在某場次未售出、回到 `overdue_pending` 後，可以再上架到其他場次，`listings` 會列出每一次上架。
+同一件物品可以同時上架在多個場次，各場次的刊登名稱、價格、照片各自獨立。上架、下架與刪除場次後，物品狀態依第 6 節「物品的販售狀態」重新判斷；任一場次成立預約後，其他場次不再顯示此物品（第 1 節）。`listings` 會列出每一次上架。
 
 ### 圖片上傳
 
@@ -488,11 +585,12 @@ SELECT COUNT(*) FROM (
 
 | Method | Path | 用途 | Request | 回傳 `data` |
 | --- | --- | --- | --- | --- |
-| GET | `/api/authority/sales` | 交易管理頁：查詢自己場次的預約與交易 | `?session_id=`、`?status=` 可篩 | `AuthoritySale[]`（分頁） |
+| GET | `/api/authority/sales` | 交易管理頁：查詢自己場次的預約與交易 | `?session_id=`、`?status=` 可篩 | `AuthoritySale[]`（分頁，`meta.status_counts`） |
 | POST | `/api/authority/sales/{sale_id}/confirm-payment` | 交易管理頁：確認付款，交易轉為 `completed`、物品轉為 `sold` | — | `AuthoritySale` |
 | POST | `/api/authority/sales/{sale_id}/pickup` | 交易管理頁：登記取貨時間 | — | `AuthoritySale` |
 
-確認付款只限 `pending_payment` 的交易，登記取貨只限 `completed` 的交易，否則回 `409 INVALID_SALE_STATUS`。
+- 確認付款只限 `pending_payment` 的交易；登記取貨只限 `completed` 且尚未登記取貨（`pickup_time` 為 `null`）的交易，否則回 `409 INVALID_SALE_STATUS`。
+- `meta.status_counts` 的格式同 `GET /api/me/sales`，受 `session_id` 篩選影響、不受 `status` 篩選影響。
 
 ## 8. Admin 管理
 
@@ -510,10 +608,11 @@ SELECT COUNT(*) FROM (
 | PUT | `/api/admin/users/{user_id}/password` | 重設密碼 | `new_passwd` | `null` |
 
 - 建立 Authority 時，在同一個 transaction 內 INSERT `users`（`role = authority`）與 `authorities`。
+- Authority 的 `user_name` 為處室名稱，不可與其他 Authority 重複，否則回 `422 VALIDATION_FAILED`。
 - 不提供修改 `role` 的 API；Member 要成為 Authority 時另建帳號。
 - Admin 不能停用自己或其他 Admin 帳號，回 `403`。
 - 停用 Member 的效果與 Member 自行刪除帳號相同。停用 Authority 後該帳號無法登入，其保管的物品與場次維持原狀。
-- `email`、`phone_number` 的驗證規則與第 2 節相同。
+- `email`、`phone_number`、密碼的驗證規則與第 2 節相同。
 
 ### 8.2 建築物與類別
 
@@ -528,6 +627,7 @@ SELECT COUNT(*) FROM (
 - `building_id` 由 Admin 指定（`BD` 加 3 位數字，或 `BDA`、`BDB` 加 2 位數字），重複時回 `422 VALIDATION_FAILED`。`type_id` 由後端依流水號產生。
 - 不提供刪除：`item`、`authorities` 對 `building` 與 `type` 的 FK 為 RESTRICT，且歷史物品必須保留類別與拾獲地點。
 - `max_preserve_days` 為 `null` 時刪除該類別的 `SELL_RULE` 紀錄，有值時新增或更新。`overdue_action = sell` 時 `max_preserve_days` 必填，否則回 `422 VALIDATION_FAILED`。
+- `max_preserve_days` 不為 `null` 時須大於或等於 `max_claim_days`，否則回 `422 VALIDATION_FAILED`。兩個欄位分屬 `type` 與 `sell_rule`，無法以 CHECK 表達，由後端在同一個 transaction 內驗證。
 - `type.name` 重複時回 `422 VALIDATION_FAILED`。
 - 規則修改後，`claim_deadline`、`preserve_deadline` 依新規則計算，之後的排程依新規則處理尚未完成的物品；已是 `reclaimed`、`sold`、`disposed` 的物品不受影響，已轉出 `claiming` 的物品不會因期限延長而回到 `claiming`。
 
@@ -552,6 +652,16 @@ SELECT COUNT(*) FROM (
 - `job_name` 為 `notify_tracks`、`expire_tracks`、`overdue_items`、`start_sessions`、`end_sessions`、`expire_sales`，各 job 的內容見第 9 節。
 - `now` 用來假設目前時間，例如 demo「7 天未付款自動取消」而不必真的等 7 天。只在 `APP_ENV=local` 時接受，其他環境帶 `now` 回 `422 VALIDATION_FAILED`。
 
+### 8.5 系統紀錄
+
+| Method | Path | 用途 | Request | 回傳 `data` |
+| --- | --- | --- | --- | --- |
+| GET | `/api/admin/logs` | 管理總覽頁：物品狀態變更、交易、領回、追蹤與通知的紀錄 | `?type=item\|sale\|reclaim\|track`（不帶為全部） | `LogEntry[]`（分頁，`meta.type_counts`） |
+
+- 各來源以 `UNION ALL` 合併，依 `time` 新到舊排序；分頁規則同第 0 節，最多前 1000 筆。
+- `meta.type_counts` 為各 `type` 的筆數，例如 `{ "item": 1000, "sale": 12, "reclaim": 1000, "track": 1000 }`，不受 `type` 篩選影響，各項上限 1000。
+- `LogEntry` 的欄位與各事件的來源見第 1 節「系統紀錄」。
+
 ## 9. 後端備註
 
 - 排程（後端負責）：
@@ -561,8 +671,9 @@ SELECT COUNT(*) FROM (
   | `notify_tracks` | 每日 18:00 | 比對 `active` 追蹤與新登記物品，寫入 `NOTIFICATION` 並寄信 |
   | `expire_tracks` | 每日 00:00 | 超過 `expires_at` 的 `active`、`paused` 追蹤轉 `expired` |
   | `overdue_items` | 每日 00:00 | 超過 `claim_deadline` 的 `claiming` 物品依類別轉 `overdue_pending` 或 `waiting_disposal`；超過 `preserve_deadline` 的 `overdue_pending` 物品轉 `waiting_disposal` |
-  | `start_sessions` | 每分鐘 | 到達 `start_time` 的場次內 `pending_sale` → `selling` |
-  | `end_sessions` | 每分鐘 | 到達 `end_time` 的場次內未售出物品依第 6 節規則轉 `overdue_pending` 或 `waiting_disposal` |
+  | `start_sessions` | 每分鐘 | 到達 `start_time` 的場次內的物品，依第 6 節「物品的販售狀態」重新判斷（`pending_sale` → `selling`） |
+  | `end_sessions` | 每分鐘 | 到達 `end_time` 的場次內尚無有效交易的物品，依第 6 節「物品的販售狀態」重新判斷：仍有其他未結束場次者維持 `selling` 或 `pending_sale`，否則轉 `overdue_pending` 或 `waiting_disposal` |
   | `expire_sales` | 每分鐘 | 超過 `payment_deadline` 的 `pending_payment` 交易轉 `expired`，物品依第 6 節規則處理 |
 
+- 上架時已要求場次在 `preserve_deadline` 之前開始（7.3），因此 `overdue_items` 不處理 `pending_sale`、`selling` 的物品，由 `end_sessions` 在最後一個場次結束時判斷。
 - 5 個分析 SQL：資料分析師不需登入，不提供 API，於報告與 demo 中直接執行。
