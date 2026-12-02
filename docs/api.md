@@ -306,6 +306,12 @@ SELECT COUNT(*) FROM (
 | `sort` | `record_time_desc`（預設）、`found_time_desc` |
 | `page`、`page_size` | 分頁 |
 
+- 不同參數之間為「且」，同一參數的多個值為「或」：`type_id=TYPE17&type_id=TYPE18&color=黑色` 為「類別是水壺或雨傘，且有黑色」。
+- `q`、`floor`、`type_id`、`color`、`building_id` 的值去除前後空白後為空字串時視為未指定，例如 `?type_id=`；`q` 中的 `%`、`_` 以字面比對。
+- 排序時間相同的物品依 `item_id` 由大到小排列，翻頁時順序固定。
+- `status`、`sort` 不是允許的值，或 `found_from` 晚於 `found_to` 時，回 `422 VALIDATION_FAILED`。
+- `GET /api/items/{item_id}` 物品不存在、`GET /api/authorities/{authority_id}` 不是 Authority 的 `user_id` 時回 `404 NOT_FOUND`。已停用的 Authority 照常回傳，停用前登錄的物品仍以它為保管單位。
+
 ### 公開可見的物品狀態
 
 公開 API 允許查詢所有狀態，`status` 不帶時不篩選。
