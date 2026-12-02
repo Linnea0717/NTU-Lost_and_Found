@@ -285,6 +285,7 @@ def log_entry(row: DictRow) -> Json:
         "time": row["time"],
         "type": row["type"],
         "event": row["event"],
+        # ItemRef；追蹤建立（track_created）沒有物品，為 None
         "item": (
             {"item_id": row["item_id"], "name": row["item_name"]}
             if row["item_id"] is not None

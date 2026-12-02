@@ -13,7 +13,7 @@ sort_key 在同一來源內唯一，與 time、event 一起決定同一時間的
 再排序，取第 1 頁的時間約為不 JOIN 的 2.5 倍。
 """
 
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from psycopg import Cursor, sql
 from psycopg.rows import DictRow
@@ -21,7 +21,8 @@ from psycopg.rows import DictRow
 from .pagination import ROW_CAP, PageParams, page_meta
 
 LogType = Literal["item", "sale", "reclaim", "track"]
-LOG_TYPES: tuple[LogType, ...] = ("item", "sale", "reclaim", "track")
+# get_args 取出 Literal 列出的值：("item", "sale", "reclaim", "track")
+LOG_TYPES: tuple[LogType, ...] = get_args(LogType)
 
 # 每個來源先依自己的時間倒序取前 %(n)s 筆（n = 這一頁最後一筆的位置）：
 # 合併後的前 n 筆，在各自的來源中也一定在前 n 筆，因此不必排序整張表。
@@ -117,31 +118,36 @@ LOG_COLUMNS = sql.SQL(
 LOG_ORDER_BY = sql.SQL("time DESC, event, sort_key DESC")
 
 
-def type_counts(cur: Cursor[DictRow]) -> dict[LogType, int]:
-    """各 type 的筆數，每項數到 ROW_CAP + 1 為止（超過 ROW_CAP 的部分不數）。"""
-    cur.execute(
-        sql.SQL("SELECT {} ").format(
-            sql.SQL(", ").join(
-                sql.SQL("(SELECT COUNT(*) FROM ({} LIMIT %(cap)s) AS t) AS {}").format(
-                    COUNTS[t], sql.Identifier(t)
-                )
-                for t in COUNTS
+def count_types(cur: Cursor[DictRow]) -> dict[LogType, int]:
+    """各 type 的筆數，每項數到 ROW_CAP + 1 為止。
+
+    不在這裡截成 ROW_CAP：分頁的 total_capped 要知道是否超過 ROW_CAP。
+    組出的 SQL 為一句 SELECT，每個 type 一個子查詢，例如
+    (SELECT COUNT(*) FROM (SELECT 1 FROM item_status LIMIT 1001) AS t) AS item
+    """
+    columns: list[sql.Composable] = []
+    for t in LOG_TYPES:
+        columns.append(
+            sql.SQL("(SELECT COUNT(*) FROM ({} LIMIT %(cap)s) AS t) AS {}").format(
+                COUNTS[t], sql.Identifier(t)
             )
-        ),
-        {"cap": ROW_CAP + 1},
-    )
+        )
+    cur.execute(sql.SQL("SELECT ") + sql.SQL(", ").join(columns), {"cap": ROW_CAP + 1})
     row = cur.fetchone()
     assert row is not None
-    return {t: row[t] for t in COUNTS}
+    return {t: row[t] for t in LOG_TYPES}
 
 
 def search_logs(
     cur: Cursor[DictRow], log_type: LogType | None, params: PageParams
 ) -> tuple[list[DictRow], dict[str, Any]]:
     """一頁的系統紀錄，meta 另附 type_counts（不受 log_type 篩選影響）。"""
-    types = [log_type] if log_type is not None else list(SOURCES)
-    branches = [branch for t in types for branch in SOURCES[t]]
-    union = sql.SQL(" UNION ALL ").join(sql.SQL("({})").format(b) for b in branches)
+    types = [log_type] if log_type is not None else list(LOG_TYPES)
+    branches: list[sql.Composable] = []
+    for t in types:
+        for branch in SOURCES[t]:
+            branches.append(sql.SQL("({})").format(branch))
+    union = sql.SQL(" UNION ALL ").join(branches)
 
     # 先排序、分頁，再為這一頁的紀錄查物品名稱、保管單位與帳號名稱
     cur.execute(
@@ -164,7 +170,7 @@ def search_logs(
     )
     rows = cur.fetchall()
 
-    counted = type_counts(cur)
+    counted = count_types(cur)
     meta = page_meta(params, sum(counted[t] for t in types))
     meta["type_counts"] = {t: min(counted[t], ROW_CAP) for t in LOG_TYPES}
     return rows, meta

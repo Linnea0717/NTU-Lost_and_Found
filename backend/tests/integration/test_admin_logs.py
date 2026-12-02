@@ -201,7 +201,7 @@ def test_type_counts_ignore_type_filter_and_cap_at_1000(
     assert (meta["page"], meta["page_size"]) == (1, 20)
 
 
-def times(entries: list[Any]) -> list[datetime]:
+def entry_times(entries: list[Any]) -> list[datetime]:
     return [datetime.fromisoformat(e["time"]) for e in entries]
 
 
@@ -213,7 +213,7 @@ def test_logs_are_newest_first_and_filtered_by_type(
     data = get_logs(client, admin, page_size=100, **params)["data"]
 
     assert data
-    assert times(data) == sorted(times(data), reverse=True)
+    assert entry_times(data) == sorted(entry_times(data), reverse=True)
     if log_type:
         assert {e["type"] for e in data} == {log_type}
 
@@ -248,12 +248,22 @@ FROM (
          mt.user_id, n.notification_id
   FROM notification AS n JOIN member_track AS mt ON mt.track_id = n.track_id
 ) AS l
+WHERE l.event = ANY(%s)
 ORDER BY l.time DESC, l.event, l.sort_key DESC
 LIMIT %s OFFSET %s
 """
 
+EVENTS = {
+    "item": ["item_status"],
+    "sale": ["sale_ordered", "sale_picked_up"],
+    "reclaim": ["reclaimed"],
+    "track": ["track_created", "notification_sent"],
+}
+ALL_EVENTS = EVENTS["item"] + EVENTS["sale"] + EVENTS["reclaim"] + EVENTS["track"]
 
-def brief(e: dict[str, Any]) -> tuple[Any, ...]:
+
+def entry_key_fields(e: dict[str, Any]) -> tuple[Any, ...]:
+    """LogEntry → 與 PLAIN_LOGS_SQL 一列相同的欄位。"""
     item_id = e["item"]["item_id"] if e["item"] else None
     return (
         datetime.fromisoformat(e["time"]),
@@ -267,19 +277,27 @@ def brief(e: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
-@pytest.mark.parametrize(("page", "page_size"), [(1, 100), (10, 100), (50, 20)])
+@pytest.mark.parametrize(
+    ("log_type", "page", "page_size"),
+    [(None, 1, 100), (None, 10, 100), (None, 50, 20), ("item", 10, 100), ("track", 10, 100)],
+)
 def test_pages_match_merging_all_sources_before_sorting(
     client: TestClient,
     admin: dict[str, str],
     test_db: psycopg.Connection[Any],
+    log_type: str | None,
     page: int,
     page_size: int,
 ) -> None:
-    data = get_logs(client, admin, page=page, page_size=page_size)["data"]
-    expected = test_db.execute(PLAIN_LOGS_SQL, (page_size, (page - 1) * page_size)).fetchall()
+    params = {"type": log_type} if log_type else {}
+    data = get_logs(client, admin, page=page, page_size=page_size, **params)["data"]
+    events = EVENTS[log_type] if log_type else ALL_EVENTS
+    expected = test_db.execute(
+        PLAIN_LOGS_SQL, (events, page_size, (page - 1) * page_size)
+    ).fetchall()
 
     assert len(data) == page_size
-    assert [brief(e) for e in data] == [tuple(r) for r in expected]
+    assert [entry_key_fields(e) for e in data] == [tuple(r) for r in expected]
 
 
 def test_logs_require_admin(
