@@ -710,6 +710,10 @@ SELECT COUNT(*) FROM (
 - `max_claim_days`、`max_preserve_days` 為 1～3650 的整數；`overdue_action` 為 `discard`、`sell`、`pending`、`donate`、`return_to_bank`、`send_to_police` 之一。`name`、`department` 去除前後空白後不可為空。
 - `POST` 成功回 `201`；`PUT` 的 `building_id`、`type_id` 不存在時回 `404 NOT_FOUND`。
 - 規則修改後，`claim_deadline`、`preserve_deadline` 依新規則計算，之後的排程依新規則處理尚未完成的物品；已是 `reclaimed`、`sold`、`disposed` 的物品不受影響，已轉出 `claiming` 的物品不會因期限延長而回到 `claiming`。
+- 修改規則時不檢查該類別已在逾期流程中的物品，修改一律生效，影響如下：
+  - `max_preserve_days` 改為 `null`：該類別的物品沒有 `preserve_deadline`，`overdue_pending` 的物品不再自動轉為 `waiting_disposal`。
+  - `max_preserve_days` 縮短：已上架的物品留在原場次，即使場次的 `start_time` 晚於新的 `preserve_deadline`；新上架與修改場次時間仍依新期限檢查（7.2）。
+  - `overdue_action` 由 `sell` 改為其他值：已上架的物品留在場次中，仍可預約與購買；之後不能再上架此類別的物品。
 
 ### 8.3 跨單位查詢
 
