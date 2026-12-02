@@ -27,3 +27,20 @@ def type_(row: DictRow) -> Json:
         "overdue_action": row["overdue_action"],
         "max_preserve_days": row["max_preserve_days"],
     }
+
+
+def me(row: DictRow) -> Json:
+    """Me：row 來自 auth.USER_SELECT；building 僅 Authority 有值。"""
+    building_ref = (
+        {"building_id": row["building_id"], "name": row["building_name"]}
+        if row["building_id"] is not None
+        else None
+    )
+    return {
+        "user_id": row["user_id"],
+        "user_name": row["user_name"],
+        "email": row["email"],
+        "phone_number": row["phone_number"],
+        "role": row["role"],
+        "building": building_ref,
+    }

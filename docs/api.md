@@ -239,9 +239,11 @@ SELECT COUNT(*) FROM (
 | DELETE | `/api/me` | 我的帳號頁：刪除帳號 | Member | — | `null` |
 
 - 註冊的新資料 `role` 固定為 `member`。Authority 帳號由 Admin 建立（8.1），Admin 帳號以 seed SQL 建立。
+- `token` 有效期 7 天，過期後需要登入的 API 回 `401`。登出時前端丟棄 token 即可，`POST /api/auth/logout` 只確認 token 仍有效。
+- `email` 去除前後空白並轉為小寫後儲存與比對，登入時不區分大小寫。
 - 登入：帳號不存在或密碼錯誤一律回 `401 INVALID_CREDENTIALS`，不透露 email 是否已註冊；密碼正確但 `users.status = deleted` 時回 `403 ACCOUNT_DISABLED`。
-- 刪除帳號為 soft delete，設 `users.status = deleted`。Authority 與 Admin 不能自行刪除帳號，Authority 帳號由 Admin 停用。
-- 密碼至少 8 個字元；`PUT /api/me/password` 的 `old_passwd` 不正確或 `new_passwd` 與舊密碼相同時，回 `422 VALIDATION_FAILED`。
+- 刪除帳號為 soft delete，設 `users.status = deleted`。Authority 與 Admin 不能自行刪除帳號（`403`），Authority 帳號由 Admin 停用。帳號刪除或停用後，尚未過期的 token 也立即失效（`401`）。
+- 密碼至少 8 個字元、最多 72 bytes（UTF-8）；`PUT /api/me/password` 的 `old_passwd` 不正確或 `new_passwd` 與舊密碼相同時，回 `422 VALIDATION_FAILED`。
 - Authority 的 `user_name` 為處室名稱，由 Admin 修改（8.1）；Authority 以 `PUT /api/me` 送出與原本不同的 `user_name` 時回 `422 VALIDATION_FAILED`。
 - `PUT /api/me`、`POST /api/auth/register` 的 `email` 或 `phone_number` 與其他帳號重複時，回 `422 VALIDATION_FAILED`，`errors` 的 key 為重複的欄位。
 - `phone_number` 只能是數字（DB CHECK `^[0-9]+$`）。後端先移除 `-` 與空白再驗證，例如 `0912-345-678` 存為 `0912345678`；`ITEM_RECLAIMED.claimant_phone_number` 同一規則。
