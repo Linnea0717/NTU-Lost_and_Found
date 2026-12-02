@@ -637,8 +637,11 @@ SELECT COUNT(*) FROM (
 | POST | `/api/authority/sales/{sale_id}/confirm-payment` | 交易管理頁：確認付款，交易轉為 `completed`、物品轉為 `sold` | — | `AuthoritySale` |
 | POST | `/api/authority/sales/{sale_id}/pickup` | 交易管理頁：登記取貨時間 | — | `AuthoritySale` |
 
-- 確認付款只限 `pending_payment` 的交易；登記取貨只限 `completed` 且尚未登記取貨（`pickup_time` 為 `null`）的交易，否則回 `409 INVALID_SALE_STATUS`。
+- `GET /api/authority/sales` 依 `order_time` 新到舊排列；`status` 的用法同 `GET /api/me/sales`（可多選，`all` 視為不篩選）。`session_id` 的場次不存在時回 `404 NOT_FOUND`，不是自己的場次時回 `403 FORBIDDEN`。
 - `meta.status_counts` 的格式同 `GET /api/me/sales`，受 `session_id` 篩選影響、不受 `status` 篩選影響。
+- 確認付款只限 `pending_payment` 的交易；登記取貨只限 `completed` 且尚未登記取貨（`pickup_time` 為 `null`）的交易，否則回 `409 INVALID_SALE_STATUS`。交易不存在回 `404 NOT_FOUND`，不是自己場次的交易回 `403 FORBIDDEN`。
+- 確認付款時交易轉為 `completed`、物品轉為 `sold`，兩者在同一個 transaction 內變更。登記取貨的時間為請求當下，物品狀態不變。
+- 確認付款與取消預約都先鎖住物品（第 6 節 concurrent control），再以 `UPDATE ... WHERE status = 'pending_payment'` 變更交易：兩者同時發生時只有先取得鎖的一方生效，另一方回 `409 INVALID_SALE_STATUS`。
 
 ## 8. Admin 管理
 

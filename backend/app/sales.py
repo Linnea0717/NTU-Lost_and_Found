@@ -1,11 +1,14 @@
-"""交易（sales）：搶購預約、取消，以及 Sale 格式的查詢（交給 formats.sale()）。
+"""交易（sales）：搶購預約、取消、確認付款、登記取貨，以及 Sale／AuthoritySale 格式的查詢
+（交給 formats.sale()、formats.authority_sale()）。
 
 Sale 的 authority 是場次的保管單位（付款與取貨的地方），payment_deadline 為 order_time + 7 天。
+AuthoritySale 另含買家的聯絡資料，只在 Authority API 查詢（with_buyer=True）。
 
 併行控制（api.md 第 6 節 concurrent control）：同一件物品最多一筆有效交易
-（pending_payment 或 completed）。預約與取消都先鎖住物品（item 列的 FOR UPDATE），
-同一物品的預約、取消與狀態變更因此依序執行；鎖的單位是物品而非 (item_id, session_id)，
-物品同時上架在多個場次時一樣只有一人成功。若 sales 建有 partial unique index
+（pending_payment 或 completed）。預約、取消與確認付款都先鎖住物品（item 列的 FOR UPDATE），
+再寫入或更新交易列，同一物品的這些操作與狀態變更因此依序執行。改交易狀態的程式（含排程
+expire_sales）都須依「物品 → 交易」的順序取得鎖，順序相反會互相 deadlock。
+鎖的單位是物品而非 (item_id, session_id)，物品同時上架在多個場次時一樣只有一人成功。若 sales 建有 partial unique index
 sales_one_active_per_item（docs/index-proposal.md），撞 index 時同樣回 409（active_sale_guard）。
 """
 
@@ -56,15 +59,37 @@ SALE_FROM = sql.SQL(
     """
 )
 
+# AuthoritySale 另外需要的買家欄位與 JOIN
+BUYER_COLUMNS = sql.SQL(
+    """
+    , sa.buyer_user_id, bu.user_name AS buyer_name,
+    bu.phone_number AS buyer_phone_number, bu.email AS buyer_email
+    """
+)
+BUYER_JOIN = sql.SQL(
+    """
+    JOIN users AS bu ON bu.user_id = sa.buyer_user_id
+    """
+)
+
+
+def sale_select(with_buyer: bool) -> tuple[sql.Composable, sql.Composable]:
+    """(SELECT 欄位, FROM 子句)：with_buyer 時加上買家欄位（AuthoritySale）。"""
+    if with_buyer:
+        return SALE_COLUMNS + BUYER_COLUMNS, SALE_FROM + BUYER_JOIN
+    return SALE_COLUMNS, SALE_FROM
+
+
 # 新到舊；sale_id 讓同一時間的交易順序固定
 SALE_ORDER_BY = sql.SQL("sa.order_time DESC, sa.sale_id DESC")
 
 
-def fetch_sale(cur: Cursor[DictRow], sale_id: str) -> DictRow | None:
-    """單筆交易的 Sale 欄位。"""
+def fetch_sale(cur: Cursor[DictRow], sale_id: str, with_buyer: bool = False) -> DictRow | None:
+    """單筆交易的 Sale 欄位；with_buyer 時另含買家欄位（AuthoritySale）。"""
+    columns, from_ = sale_select(with_buyer)
     cur.execute(
         sql.SQL("SELECT {columns} {from_} WHERE sa.sale_id = %s").format(
-            columns=SALE_COLUMNS, from_=SALE_FROM
+            columns=columns, from_=from_
         ),
         (sale_id,),
     )
@@ -91,14 +116,21 @@ def fetch_active_sale(
     return cur.fetchone()
 
 
+def status_filter(status: list[SaleStatusParam]) -> tuple[SaleStatus, ...]:
+    """列表的 ?status= 參數 → search_sales 的 statuses：任一值為 all 時不限狀態（空 tuple）。"""
+    # 略過 all 只是讓型別檢查器確認剩下的都是 SaleStatus
+    return () if "all" in status else tuple(s for s in status if s != "all")
+
+
 def search_sales(
     cur: Cursor[DictRow],
     scope: sql.Composable,
     scope_args: list[Any],
     statuses: tuple[SaleStatus, ...],
     params: PageParams,
+    with_buyer: bool = False,
 ) -> tuple[list[DictRow], dict[str, Any]]:
-    """一頁的交易列表，meta 另附 status_counts。
+    """一頁的交易列表，meta 另附 status_counts；with_buyer 時另含買家欄位（AuthoritySale）。
 
     scope 為列表的範圍條件（可用 SALE_FROM 的別名），例如 sql.SQL("sa.buyer_user_id = %s")；
     statuses 為空時不限狀態。status_counts 只受 scope 影響、不受 statuses 篩選影響。
@@ -108,7 +140,8 @@ def search_sales(
     if statuses:
         where += sql.SQL(" AND sa.status = ANY(%s)")
         args.append(list(statuses))
-    rows, meta = fetch_page(cur, SALE_COLUMNS, SALE_FROM + where, args, SALE_ORDER_BY, params)
+    columns, from_ = sale_select(with_buyer)
+    rows, meta = fetch_page(cur, columns, from_ + where, args, SALE_ORDER_BY, params)
     meta["status_counts"] = status_counts(cur, scope, scope_args)
     return rows, meta
 
@@ -128,6 +161,10 @@ def status_counts(
 
 
 # ---------- 預約與取消 ----------
+
+
+def sale_not_found() -> ApiError:
+    return ApiError(404, "NOT_FOUND", "找不到此交易")
 
 
 def item_already_reserved() -> ApiError:
@@ -214,7 +251,7 @@ def cancel(cur: Cursor[DictRow], sale_id: str, buyer_user_id: str) -> None:
     cur.execute("SELECT item_id, buyer_user_id FROM sales WHERE sale_id = %s", (sale_id,))
     sale = cur.fetchone()
     if sale is None:
-        raise ApiError(404, "NOT_FOUND", "找不到此交易")
+        raise sale_not_found()
     if sale["buyer_user_id"] != buyer_user_id:
         raise ApiError(403, "FORBIDDEN", "沒有權限")
 
@@ -229,3 +266,65 @@ def cancel(cur: Cursor[DictRow], sale_id: str, buyer_user_id: str) -> None:
     if cur.rowcount == 0:
         raise ApiError(409, "INVALID_SALE_STATUS", "只能取消待付款的預約")
     derive_sale_flow_status(cur, sale["item_id"])
+
+
+# ---------- Authority：確認付款與登記取貨 ----------
+
+
+def fetch_owned_sale(cur: Cursor[DictRow], sale_id: str, authority_id: str) -> DictRow:
+    """交易的 item_id 與場次的 authority_id。不存在回 404；不是登入者場次的交易回 403
+    （同建築物的 Authority 也一樣）。item_id 與 session_id 建立後不會變更，因此不必加鎖。"""
+    cur.execute(
+        """
+        SELECT sa.item_id, s.authority_id
+        FROM sales AS sa
+        JOIN selling_session AS s ON s.session_id = sa.session_id
+        WHERE sa.sale_id = %s
+        """,
+        (sale_id,),
+    )
+    sale = cur.fetchone()
+    if sale is None:
+        raise sale_not_found()
+    if sale["authority_id"] != authority_id:
+        raise ApiError(403, "FORBIDDEN", "沒有權限")
+    return sale
+
+
+def confirm_payment(cur: Cursor[DictRow], sale_id: str, authority_id: str) -> None:
+    """確認付款：交易 pending_payment → completed，物品 pending_payment → sold。
+
+    與取消、預約相同，先鎖住物品；交易狀態以 UPDATE ... WHERE status = 'pending_payment'
+    一次完成檢查與變更（UPDATE 同時鎖住交易列）。確認付款與 Member 取消同時發生時，
+    後取得鎖的一方讀到已變更的狀態，UPDATE 0 筆而回 409 INVALID_SALE_STATUS。
+    """
+    sale = fetch_owned_sale(cur, sale_id, authority_id)
+    lock_item(cur, sale["item_id"])
+    cur.execute(
+        """
+        UPDATE sales SET status = 'completed'
+        WHERE sale_id = %s AND status = 'pending_payment'
+        """,
+        (sale_id,),
+    )
+    if cur.rowcount == 0:
+        raise ApiError(409, "INVALID_SALE_STATUS", "只能確認待付款的交易")
+    change_status(cur, sale["item_id"], "sold")
+
+
+def register_pickup(cur: Cursor[DictRow], sale_id: str, authority_id: str) -> None:
+    """登記取貨：pickup_time 記為現在。只限 completed 且尚未登記取貨的交易，否則 409。
+
+    物品狀態不變（確認付款時已為 sold），因此不鎖物品；UPDATE 的條件一次完成檢查與寫入，
+    同一筆交易同時登記兩次時，後執行的 UPDATE 讀到已寫入的 pickup_time 而更新 0 筆。
+    """
+    fetch_owned_sale(cur, sale_id, authority_id)
+    cur.execute(
+        """
+        UPDATE sales SET pickup_time = clock_timestamp()
+        WHERE sale_id = %s AND status = 'completed' AND pickup_time IS NULL
+        """,
+        (sale_id,),
+    )
+    if cur.rowcount == 0:
+        raise ApiError(409, "INVALID_SALE_STATUS", "只能為已付款且尚未取貨的交易登記取貨")

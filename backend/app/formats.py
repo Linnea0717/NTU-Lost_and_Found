@@ -221,3 +221,16 @@ def sale(row: DictRow) -> Json:
         "pickup_time": row["pickup_time"],
         "status": row["status"],
     }
+
+
+def authority_sale(row: DictRow) -> Json:
+    """AuthoritySale：Sale 加上買家的聯絡資料；row 需以 sales.fetch_sale(with_buyer=True) 查詢。"""
+    return {
+        **sale(row),
+        "buyer": {
+            "user_id": row["buyer_user_id"],
+            "user_name": row["buyer_name"],
+            "phone_number": row["buyer_phone_number"],
+            "email": row["buyer_email"],
+        },
+    }
