@@ -35,3 +35,23 @@ cp db/.env.example db/.env   # 填入 DATABASE_URL 與 MONGODB_URI
 ```bash
 mongosh "$MONGODB_URI/lost_and_found" nosql/analysis.js
 ```
+
+## 後端
+
+FastAPI，同時提供 `frontend/` 的靜態頁面與 `/api/*`，前後端同源。
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env               # 填入 DATABASE_URL 等設定
+uvicorn backend.app.main:app --reload
+```
+
+開啟 http://localhost:8000/ 即為前端頁面，API 文件在 http://localhost:8000/docs。
+
+測試與型別檢查（repo 根目錄）：
+
+```bash
+pytest
+mypy
+```
