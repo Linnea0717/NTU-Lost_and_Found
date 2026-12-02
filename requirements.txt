@@ -1,1 +1,5 @@
 pymongo
+fastapi
+uvicorn[standard]
+psycopg[binary,pool]
+pydantic-settings

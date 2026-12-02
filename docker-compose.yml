@@ -1,0 +1,22 @@
+# 本機 PostgreSQL 17（與 Supabase 同版），首次啟動時以 db/schema.sql 建表並匯入 data/db_csv/。
+# 連線：postgresql://postgres:postgres@localhost:5433/lostfound
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/local/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./db:/repo/db:ro
+      - ./data/db_csv:/repo/data/db_csv:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "lostfound"]
+      interval: 2s
+      retries: 30
+      start_period: 300s  # 首次啟動要匯入資料，這段期間檢查失敗不計入 retries
+
+volumes:
+  pgdata:

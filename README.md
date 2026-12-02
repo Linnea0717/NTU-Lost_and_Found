@@ -11,14 +11,15 @@ NTU Lost & Found：臺大整合式失物招領平台（資料庫管理 115-1 期
 
 ```bash
 pip install -r requirements.txt   # 匯入 PostgreSQL 另需 psql
-cp db/.env.example db/.env   # 填入 DATABASE_URL 與 MONGODB_URI
+cp .env.example .env   # 填入 DATABASE_URL 與 MONGODB_URI
 ```
 
 1. 在 PostgreSQL 執行 `db/schema.sql` 建表
-2. 匯入資料（備份檔即 `data/db_csv/`，會先清空所有資料表再整批匯入）：
+2. 匯入資料（備份檔即 `data/db_csv/`，會先清空目標資料庫的所有資料表再整批匯入）。匯入目標必須以參數指定，例如 `.env` 的 `DATABASE_URL`：
    ```bash
-   ./db/import_csv.sh
+   ./db/import_csv.sh "$(grep '^DATABASE_URL=' .env | cut -d= -f2-)"
    ```
+   本機 Docker 的資料庫在首次啟動時已自動匯入（見「本機資料庫」），不需執行這一步。
 3. 匯入 MongoDB 使用者行為紀錄並建立索引：
    ```bash
    python nosql/import_user_events.py
@@ -35,3 +36,42 @@ cp db/.env.example db/.env   # 填入 DATABASE_URL 與 MONGODB_URI
 ```bash
 mongosh "$MONGODB_URI/lost_and_found" nosql/analysis.js
 ```
+
+## 後端
+
+FastAPI，同時提供 `frontend/` 的靜態頁面與 `/api/*`，前後端同源。
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env               # 填入 DATABASE_URL 等設定
+uvicorn backend.app.main:app --reload
+```
+
+開啟 http://localhost:8000/ 即為前端頁面，API 文件在 http://localhost:8000/docs。
+
+### 本機資料庫
+
+`docker-compose.yml` 提供與 Supabase 同版的 PostgreSQL 17，首次啟動時以 `db/schema.sql` 建表並匯入 `data/db_csv/`：
+
+```bash
+docker compose up -d --wait
+```
+
+| 資料庫 | 用途 |
+| --- | --- |
+| `lostfound_seed` | 匯入後的範本，不直接連線 |
+| `lostfound` | 本機開發，`.env` 的 `DATABASE_URL` 設為 `postgresql://postgres:postgres@localhost:5433/lostfound` |
+| `lostfound_test` | 整合測試，每次執行 pytest 時從範本重建 |
+
+- 把 `lostfound` 重設為匯入後的狀態：`./db/local/reset.sh`
+- `db/schema.sql` 或 `data/db_csv/` 變動後重新初始化：`docker compose down -v && docker compose up -d --wait`
+
+### 測試
+
+```bash
+pytest   # 單元測試；設定 TEST_DATABASE_URL 時另外執行 backend/tests/integration 的整合測試
+mypy     # 型別檢查
+```
+
+整合測試連本機資料庫，`TEST_DATABASE_URL` 寫在 `.env` 或環境變數，例如 `postgresql://postgres:postgres@localhost:5433/lostfound_test`。只接受本機位址，每次執行會刪除並重建該資料庫。

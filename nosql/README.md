@@ -17,7 +17,7 @@ MongoDB Atlas：lost_and_found.user_event
 | 檔案 | 用途 |
 | --- | --- |
 | `data/user_events.jsonl` | 生成好的行為紀錄，是匯入 MongoDB 的來源（相當於 MongoDB 的備份檔） |
-| `nosql/import_user_events.py` | 把上面的檔案匯入 Atlas，並建立 index；連線字串讀 `db/.env` 的 `MONGODB_URI` |
+| `nosql/import_user_events.py` | 把上面的檔案匯入 Atlas，並建立 index；連線字串讀 repo 根目錄 `.env` 的 `MONGODB_URI` |
 | `nosql/analysis.js` | NoSQL 分析查詢範例 |
 
 `user_events.jsonl` 由 repo 外的 `LostAndFound/data/build_user_events.py` 依 PostgreSQL 的資料生成（`result_count` 依搜尋當下真實的 `claiming` 物品計算），再用 `publish_to_repo.sh` 複製進來。
