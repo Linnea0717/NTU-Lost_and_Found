@@ -13,6 +13,7 @@ from psycopg.rows import DictRow
 from .. import db, formats
 from ..auth import require_role
 from ..authority_sessions import check_session_owner, fetch_session_owner
+from ..item_search import strip_or_none
 from ..pagination import PageParams, page_params
 from ..responses import ok, ok_page
 from ..sales import (
@@ -46,8 +47,9 @@ def list_authority_sales(
     """自己場次的交易，依 order_time 新到舊；status 可多選，任一值為 all 時不限狀態。
 
     帶 session_id 時只列該場次（不存在 404、不是自己的場次 403），status_counts 也只算該場次；
-    status_counts 不受 status 篩選影響。
+    空白的 session_id 視為未指定。status_counts 不受 status 篩選影響。
     """
+    session_id = strip_or_none(session_id)
     scope: sql.Composable = sql.SQL("s.authority_id = %s")
     scope_args: list[Any] = [user["user_id"]]
     with db.transaction() as cur:
