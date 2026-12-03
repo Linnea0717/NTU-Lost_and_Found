@@ -1,15 +1,18 @@
 /* =====================================================================
-   共用：查詢函式、標籤、UI 工具、路由、導覽列
+   共用：API 串接、登入狀態、查詢函式、標籤、UI 工具、路由、導覽列
+   資料一律由後端 API 取得（docs/api.md）；前端與 API 同源，以相對路徑 /api 呼叫
    ===================================================================== */
-/* ---------------- Lookups & labels ---------------- */
+/* ---------------- 標籤 ---------------- */
 const STATUS = {
   claiming:'招領中', reclaimed:'已領回', overdue_pending:'逾期待處理', waiting_disposal:'待丟棄',
   pending_sale:'待販售', selling:'販售中', pending_payment:'待付款', sold:'已售出', disposed:'已丟棄',
 };
 const SALE_STATUS = {pending_payment:'待付款', completed:'已完成', expired:'已逾期', cancelled:'已取消'};
 const TRACK_STATUS = {active:'有效', paused:'暫停', expired:'已到期', found:'已找到'};
-/* 顏色選項：與 data/db_csv/19_color.csv（color 資料表）一致、依 color_id 排序；串接 API 後改由 GET /api/colors 取得名稱。
-   值為色票（swatch）的 CSS background，圖案類（條紋、格紋…）用漸層表示 */
+const AVAILABILITY = {available:'可預約', reserved:'已被預約', sold:'已售出'};
+const PHASE = {upcoming:'尚未開始', ongoing:'進行中', ended:'已結束'};
+const OVERDUE = {sell:'販售', discard:'丟棄', donate:'捐贈', return_to_bank:'交還銀行', send_to_police:'送交警局', pending:'待定'};
+/* 顏色色票：名稱取自 GET /api/colors（color 資料表），這裡只對照顯示用的 CSS background，圖案類（條紋、格紋…）用漸層 */
 const COLORS = {
   '黑色':'#222', '白色':'#fff', '藍色':'#4A78C2', '銀色':'#C9CCD1', '紅色':'#D25B4F',
   '綠色':'#6BA368', '灰色':'#999', '粉紅色':'#F2A7B8', '咖啡色':'#8A5A3B', '紫色':'#9175C6',
@@ -22,19 +25,69 @@ const COLORS = {
   '迷彩':'radial-gradient(circle at 25% 30%,#4B5A32 0 30%,transparent 32%),radial-gradient(circle at 75% 70%,#7A6A45 0 30%,#8C9A5B 32%)',
   '膚色':'#F1C9A5',
 };
-const bld = id => DB.buildings.find(b=>b.building_id===id) || {name:'—'};
-const typ = id => DB.types.find(t=>t.type_id===id) || {name:'不限', img:'assets/types/TYPE23.png'};
-/* 類別圖示：柔和 3D 圖示（assets/types/），自訂類別無圖時退回 emoji */
-const ico = t => t.img ? `<img class="ticon" src="${esc(t.img)}" alt="">` : esc(t.icon||'📦');
-const OVERDUE = {sell:'販售', discard:'丟棄', donate:'捐贈', return_to_bank:'交還銀行', send_to_police:'送交警局', pending:'待定'};
-const overdueOpts = sel => Object.entries(OVERDUE).map(([k,v])=>opt(k,`${v} ${k}`,sel)).join('');
-const usr = id => DB.users.find(u=>u.user_id===id) || {user_name:'（已刪除）'};
-const item = id => DB.items.find(i=>i.item_id===id);
-const sess = id => DB.sessions.find(s=>s.session_id===id);
-const authBld = aid => bld((DB.authorities.find(a=>a.user_id===aid)||{}).building_id);
-/* 保管單位名稱連到保管單位詳情頁（GET /api/authorities/{authority_id}） */
-const authLink = aid => `<a class="auth-link" href="#/authority/${esc(aid)}">${esc(usr(aid).user_name)}</a>`;
-const rule = tid => DB.sellRules.find(r=>r.type_id===tid);
+
+/* ---------------- API 串接（docs/api.md 第 0 節）----------------
+   - 每個 request 帶 X-Session-Key（12 碼 hex，存在 sessionStorage，未登入也能串成同一個 session）
+   - 登入後帶 Authorization: Bearer <JWT>（token 存在 localStorage，有效 7 天）
+   - 回應一律為 { success, data, meta } 或 { success:false, message, code, errors } */
+const API_BASE = '/api';
+const SESSION_KEY = (()=>{ try {
+  let k = sessionStorage.getItem('ntu-lf-session-key');
+  if(!/^[0-9a-f]{12}$/.test(k||'')){ k = [...crypto.getRandomValues(new Uint8Array(6))].map(b=>b.toString(16).padStart(2,'0')).join(''); sessionStorage.setItem('ntu-lf-session-key', k); }
+  return k; } catch(e) { return '000000000000'; } })();
+const TOKEN_KEY = 'ntu-lf-token';
+const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch(e) { return null; } };
+const setToken = t => { try { localStorage.setItem(TOKEN_KEY, t); } catch(e) {} };
+const clearToken = () => { try { localStorage.removeItem(TOKEN_KEY); } catch(e) {} };
+class ApiError extends Error {
+  constructor(status, body){ super(body?.message || (status ? '系統忙碌中，請稍後再試' : '無法連線到伺服器，請確認後端已啟動')); this.status = status; this.code = body?.code || null; this.errors = body?.errors || null; }
+}
+/* query 的陣列值會展開成重複的 key（例如 type_id=TYPE01&type_id=TYPE02）；form 為 FormData 時走 multipart（上傳照片）
+   列表回傳 {data, meta}，其他回傳 data */
+async function api(path, {method='GET', query, body, form}={}){
+  const url = new URL(API_BASE + path, location.origin);
+  if(query) Object.entries(query).forEach(([k,v])=>[].concat(v).forEach(x=>{ if(x!=='' && x!=null) url.searchParams.append(k, x); }));
+  const headers = {'X-Session-Key': SESSION_KEY}, token = getToken();
+  if(token) headers.Authorization = 'Bearer ' + token;
+  let payload;
+  if(form) payload = form;
+  else if(body !== undefined){ headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  let res;
+  try { res = await fetch(url, {method, headers, body:payload}); } catch(e) { throw new ApiError(0, null); }
+  const json = await res.json().catch(()=>null);
+  if(!res.ok || !json?.success) throw new ApiError(res.status, json);
+  return json.meta ? {data:json.data, meta:json.meta} : json.data;
+}
+/* 錯誤顯示：message 直接給使用者看；422 的 errors 顯示在欄位下方；409（狀態衝突）重新取得畫面資料；401 回登入頁 */
+function handleApiError(err, form){
+  if(!(err instanceof ApiError)){ console.error(err); toast('發生錯誤，請重新整理頁面'); return; }
+  if(err.status === 401 && state.role !== 'guest'){ clearToken(); toast('登入已過期，請重新登入'); setTimeout(()=>location.href = 'guest.html#/login', 800); return; }
+  if(err.errors && form) showErrors(form, Object.fromEntries(Object.entries(err.errors).map(([k,v])=>[k, [].concat(v).join('、')])));
+  toast(err.message);
+  if(err.status === 409) render();
+}
+/* 欄位驗證錯誤顯示在各欄位下方（對應 422 的 errors；欄位需有 <small class="err" data-err="欄位名">） */
+function showErrors(form, errors){
+  form.querySelectorAll('[data-err]').forEach(el=>{ const m = errors[el.dataset.err]; el.textContent = m || ''; el.closest('.field')?.classList.toggle('has-err', !!m); });
+  const first = Object.keys(errors).find(k=>form.querySelector(`[data-err="${k}"]`)); if(first) form.querySelector(`[name="${first}"]`)?.focus();
+  return !Object.keys(errors).length;
+}
+const normPhone = s => String(s||'').replace(/[-\s]/g,'');   /* 電話先移除 - 與空白再驗證（API 第 2 節） */
+
+/* ---------------- 基礎資料（GET /api/buildings、/api/types、/api/colors）：啟動時抓一次，存在 REF ---------------- */
+const REF = {buildings:[], types:[], colors:[]};
+async function loadRef(){
+  const [buildings, types, colors] = await Promise.all([api('/buildings'), api('/types'), api('/colors')]);
+  Object.assign(REF, {buildings, types, colors});
+}
+const reloadTypes = async () => { REF.types = await api('/types'); };
+const bld = id => REF.buildings.find(b=>b.building_id===id) || {name:'—'};
+const typ = id => REF.types.find(t=>t.type_id===id) || {type_id:id, name:'—'};
+/* 類別圖示：柔和 3D 圖示（assets/types/{type_id}.png），只有原本的 23 類有圖，其他類別用預設圖 */
+const TYPE_IMG = /^TYPE(0[1-9]|1\d|2[0-3])$/;
+const ico = t => `<img class="ticon" src="assets/types/${TYPE_IMG.test(t?.type_id||'') ? t.type_id : 'TYPE23'}.png" alt="">`;
+/* 保管單位名稱連到保管單位詳情頁（GET /api/authorities/{authority_id}）；a 為 AuthorityRef 或 UserRef */
+const authLink = a => a ? `<a class="auth-link" href="#/authority/${esc(a.user_id)}">${esc(a.user_name)}</a>` : '—';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2,'0');
@@ -42,9 +95,8 @@ const fmt = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFu
 const fmtD = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`; };
 const tag = s => `<span class="tag${['reclaimed','sold','disposed','cancelled','expired'].includes(s)?' dim':''}">${STATUS[s]||SALE_STATUS[s]||TRACK_STATUS[s]||s}</span>`;
 const swatch = c => `<span class="swatch" style="background:${COLORS[c]||'#ccc'}"></span>`;
-const colorChips = cs => cs.map(c=>`<span class="chip">${swatch(c)}${esc(c)}</span>`).join(' ');
-/* 顏色複選框（登記拾獲物、建立追蹤共用） */
-/* 顏色多選下拉（首頁、拾獲物清單的篩選）：網址參數以逗號分隔，例如 color=黑色,白色；串接 API 時轉成重複的 color= 參數 */
+const colorChips = cs => (cs||[]).map(c=>`<span class="chip">${swatch(c)}${esc(c)}</span>`).join(' ');
+/* 顏色多選下拉（首頁、拾獲物清單的篩選）：網址參數以逗號分隔，例如 color=黑色,白色；呼叫 API 時轉成重複的 color= 參數 */
 const MULTI_KEYS = ['color'];
 const qList = v => String(v||'').split(',').filter(Boolean);
 const mselLabel = (sel, all) => sel.length ? sel.join('、') : all;
@@ -72,87 +124,18 @@ function formQuery(form){
   }
   return p.toString();
 }
-const colorChecks = (name, sel=[]) => `<div class="checks">${Object.keys(COLORS).map(c=>`<label><input type="checkbox" name="${name}" value="${c}"${sel.includes(c)?' checked':''}>${swatch(c)}${c}</label>`).join('')}</div>`;
-const nextId = (arr, key, prefix, w=3) => prefix + String(Math.max(0,...arr.map(x=>+String(x[key]).replace(/\D/g,'')))+1).padStart(w,'0');
-const sessPhase = s => NOW < D(s.start_time) ? 'upcoming' : NOW > D(s.end_time) ? 'ended' : 'ongoing';
-const PHASE = {upcoming:'尚未開始', ongoing:'進行中', ended:'已結束'};
+/* 網址參數 → GET /api/items 等列表的 query（顏色展開成陣列） */
+const itemQuery = (q, extra={}) => ({q:q.q, type_id:q.type_id, building_id:q.building_id, floor:q.floor, color:qList(q.color), status:q.status,
+  found_from:q.found_from, found_to:q.found_to, sort:q.sort, page:q.page, page_size:PAGE_SIZE, ...extra});
+const colorChecks = (name, sel=[]) => `<div class="checks">${REF.colors.map(c=>`<label><input type="checkbox" name="${name}" value="${esc(c)}"${sel.includes(c)?' checked':''}>${swatch(c)}${esc(c)}</label>`).join('')}</div>`;
 /* 場次名稱：API／DB 沒有 title，以「保管單位＋開始日期」顯示，例如「總圖一樓服務台 11/15 場」 */
 const sessDate = s => { const d = D(s.start_time); return `${d.getMonth()+1}/${d.getDate()} 場`; };
-const sessLabel = s => `${usr(s.authority_id).user_name} ${sessDate(s)}`;
-const payDeadline = sale => new Date(D(sale.order_time).getTime() + 7*DAY);
-const claimDeadline = it => new Date(D(it.record_time).getTime() + typ(it.type_id).max_claim_days*DAY);
+const sessLabel = (s, a=s.authority) => `${a ? a.user_name + ' ' : ''}${sessDate(s)}`;
+/* datetime-local 的值（API：不含時區的時間視為臺北時間） */
+const localDT = d => { d = new Date(d); return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16); };
 
-function setStatus(it, s){
-  it.current_status = s;
-  DB.itemStatus.push({item_id:it.item_id, last_update_time:tick().toISOString(), status:s});
-}
-
-/* 取消預約：Member（取消）與 Authority（逾期／取消）共用 */
-/* 一件逾期物品可以同時安排在多個場次：依它仍有效的上架場次判斷販售狀態
-   （有進行中場次→selling；有尚未開始場次→pending_sale；都沒有→overdue_pending） */
-const SALE_FLOW = ['overdue_pending','pending_sale','selling'];
-function saleStatusFor(it){
-  const phases = DB.sellingItems.filter(x=>x.item_id===it.item_id && sess(x.session_id)).map(x=>sessPhase(sess(x.session_id)));
-  return phases.includes('ongoing') ? 'selling' : phases.includes('upcoming') ? 'pending_sale' : 'overdue_pending';
-}
-/* 上架、下架、刪除場次後重新判斷（已預約、已售出等狀態不動） */
-function syncSaleStatus(it){ if(SALE_FLOW.includes(it.current_status)){ const s = saleStatusFor(it); if(s!==it.current_status) setStatus(it, s); } }
-function cancelSale(s, status){
-  s.status = status;
-  setStatus(item(s.item_id), saleStatusFor(item(s.item_id)));
-}
-
-
-/* ---------------- API 串接（docs/api.md 第 0 節）----------------
-   目前畫面仍使用 data.js 的假資料；串接後端時以 api() 取代直接存取 DB。
-   - 每個 request 帶 X-Session-Key（12 碼 hex，存在 sessionStorage，未登入也能串成同一個 session）
-   - 登入後帶 Authorization: Bearer <JWT>
-   - 回應一律為 { success, data, meta } 或 { success:false, message, code, errors } */
-const API_BASE = '/api';
-const SESSION_KEY = (()=>{ try {
-  let k = sessionStorage.getItem('ntu-lf-session-key');
-  if(!/^[0-9a-f]{12}$/.test(k||'')){ k = [...crypto.getRandomValues(new Uint8Array(6))].map(b=>b.toString(16).padStart(2,'0')).join(''); sessionStorage.setItem('ntu-lf-session-key', k); }
-  return k; } catch(e) { return '000000000000'; } })();
-const getToken = () => { try { return sessionStorage.getItem('ntu-lf-token'); } catch(e) { return null; } };
-class ApiError extends Error {
-  constructor(status, body){ super(body?.message || '系統忙碌中，請稍後再試'); this.status = status; this.code = body?.code || null; this.errors = body?.errors || null; }
-}
-/* query 的陣列值會展開成重複的 key（例如 type_id=TYPE01&type_id=TYPE02）；form 為 FormData 時走 multipart（上傳照片） */
-async function api(path, {method='GET', query, body, form}={}){
-  const url = new URL(API_BASE + path, location.origin);
-  if(query) Object.entries(query).forEach(([k,v])=>[].concat(v).forEach(x=>{ if(x!=='' && x!=null) url.searchParams.append(k, x); }));
-  const headers = {'X-Session-Key': SESSION_KEY}, token = getToken();
-  if(token) headers.Authorization = 'Bearer ' + token;
-  let payload;
-  if(form) payload = form;
-  else if(body !== undefined){ headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
-  const res = await fetch(url, {method, headers, body:payload});
-  const json = await res.json().catch(()=>null);
-  if(!res.ok || !json?.success) throw new ApiError(res.status, json);
-  return json.meta ? {data:json.data, meta:json.meta} : json.data;
-}
-/* 錯誤顯示：message 直接給使用者看；422 的 errors 顯示在欄位下方；409（狀態衝突）重新取得畫面資料；401 回登入頁 */
-function handleApiError(err, form){
-  if(err.status === 401){ toast('登入已過期，請重新登入'); setTimeout(()=>location.href = 'guest.html#/login', 800); return; }
-  if(err.errors && form) showErrors(form, Object.fromEntries(Object.entries(err.errors).map(([k,v])=>[k, [].concat(v).join('、')])));
-  toast(err.message);
-  if(err.status === 409) render();
-}
-/* 欄位驗證錯誤顯示在各欄位下方（對應 422 的 errors；欄位需有 <small class="err" data-err="欄位名">） */
-function showErrors(form, errors){
-  form.querySelectorAll('[data-err]').forEach(el=>{ const m = errors[el.dataset.err]; el.textContent = m || ''; el.closest('.field')?.classList.toggle('has-err', !!m); });
-  const first = Object.keys(errors)[0]; if(first) form.querySelector(`[name="${first}"]`)?.focus();
-  return !Object.keys(errors).length;
-}
-const normPhone = s => String(s||'').replace(/[-\s]/g,'');   /* 電話先移除 - 與空白再驗證（API 第 2 節） */
-
-/* ---------------- 分頁（offset；最多前 1000 筆，API 第 0 節「分頁」）---------------- */
+/* ---------------- 分頁（offset；每頁 20 筆、最多前 1000 筆，API 第 0 節「分頁」）---------------- */
 const PAGE_SIZE = 20, PAGE_CAP = 1000;
-function paginate(list, q, size=PAGE_SIZE){
-  const total = Math.min(list.length, PAGE_CAP), meta = {page:Math.max(1, parseInt(q.page)||1), page_size:size, total, total_capped:list.length > PAGE_CAP};
-  if((meta.page-1)*size >= PAGE_CAP) return {rows:[], meta, error:'只能瀏覽前 1000 筆，請增加篩選條件'};   /* 422 PAGE_LIMIT_EXCEEDED */
-  return {rows:list.slice((meta.page-1)*size, Math.min(meta.page*size, total)), meta};
-}
 const totalText = (meta, unit='件') => meta.total_capped ? `${PAGE_CAP}+ 筆，只顯示前 ${PAGE_CAP} 筆，請增加篩選條件` : `共 ${meta.total} ${unit}符合條件`;
 function pager(meta, base, q){
   const pages = Math.max(1, Math.ceil(meta.total/meta.page_size)); if(pages <= 1) return '';
@@ -162,48 +145,48 @@ function pager(meta, base, q){
   nums.forEach(n=>{ if(n-prev > 1) html += '<span class="pg-gap">…</span>'; html += n===meta.page ? `<span class="pg-n on" aria-current="page">${n}</span>` : `<a class="pg-n" href="${link(n)}">${n}</a>`; prev = n; });
   return `<nav class="pager" aria-label="分頁">${meta.page>1?`<a class="pg-n" href="${link(meta.page-1)}" aria-label="上一頁">‹</a>`:''}${html}${meta.page<pages?`<a class="pg-n" href="${link(meta.page+1)}" aria-label="下一頁">›</a>`:''}</nav>`;
 }
-const userStatus = u => u.status || 'active';   /* users.status：active／deleted */
+/* 列表 API 的錯誤（例如 422 PAGE_LIMIT_EXCEEDED）顯示在列表位置，不讓整頁失敗 */
+const listOrError = async (fn) => { try { return await fn(); } catch(err) { if(err instanceof ApiError && err.status===422) return {data:[], meta:{page:1, page_size:PAGE_SIZE, total:0}, error:err.message}; throw err; } };
 
 /* ---------------- App state ---------------- */
-/* 每個 HTML 頁面在載入 core.js 之前設定 window.APP_ROLE（guest／member／authority／admin） */
-/* 登入狀態（POST /api/auth/login 回傳 token 與 user）：示範環境存在 sessionStorage；串接後端後 token 改用真正的 JWT */
-const ME_KEY = 'ntu-lf-me', TOKEN_KEY = 'ntu-lf-token';
-const getLogin = () => { try { return sessionStorage.getItem(ME_KEY); } catch(e) { return null; } };
-const setLogin = u => { try { sessionStorage.setItem(ME_KEY, u.user_id); sessionStorage.setItem(TOKEN_KEY, 'demo-' + u.user_id); } catch(e) {} };
-const clearLogin = () => { try { sessionStorage.removeItem(ME_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch(e) {} };
+/* 每個 HTML 頁面在載入 core.js 之前設定 window.APP_ROLE（guest／member／authority／admin）
+   登入後 POST /api/auth/login 回傳 token 與 user（Me）；重新整理時以 GET /api/me 還原登入狀態 */
 const ROLE_PAGE = {member:'member.html#/', authority:'authority.html#/a/items', admin:'admin.html#/ad/dash'};
-const state = { role: window.APP_ROLE || 'guest', me:{} };
-/* Member／Authority／Admin 頁面需要對應角色的登入帳號，否則回登入頁 */
-if(state.role !== 'guest'){
-  const u = DB.users.find(x=>x.user_id===getLogin());
-  if(!u || u.role!==state.role || (u.status||'active')==='deleted'){ state.redirecting = true; location.replace('guest.html#/login'); }
-  else state.me[state.role] = u.user_id;
-}
+const state = { role: window.APP_ROLE || 'guest', user:null };
 const ROLE_HOME = {guest:'', member:'m/profile', authority:'a/items', admin:'ad/dash'};
-const ROLE_PREFIX = {m:'member', a:'authority', ad:'admin'};
-const meId = () => state.me[state.role];
+const meId = () => state.user?.user_id;
+/* 登入或註冊成功：存 token，轉到該角色的頁面 */
+const finishLogin = d => { setToken(d.token); location.href = ROLE_PAGE[d.user.role]; };
 
 /* ---------------- UI helpers ---------------- */
 const $ = s => document.querySelector(s);
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.hidden=false; clearTimeout(t._h); t._h=setTimeout(()=>t.hidden=true,2600); }
+/* 對話框：onOk(fd, form) 可回傳 Promise；回傳 false 時不關閉；丟出 ApiError 時把錯誤顯示在表單上、不關閉（409 除外）。
+   成功後關閉並重新取得畫面資料 */
 function modal(title, body, onOk, okText='確認'){
   $('#modal-root').innerHTML = `<div class="modal-bg"><form class="modal"><h3>${title}</h3>${body}
     <div class="actions"><button type="button" class="btn" data-x>取消</button><button class="btn primary">${okText}</button></div></form></div>`;
-  const bg = $('#modal-root .modal-bg'), f = bg.querySelector('form');
+  const bg = $('#modal-root .modal-bg'), f = bg.querySelector('form'), ok = f.querySelector('.actions .primary');
   const close = ()=>$('#modal-root').innerHTML='';
   bg.addEventListener('click', e=>{ if(e.target===bg || e.target.hasAttribute('data-x')) close(); });
-  f.addEventListener('submit', e=>{ e.preventDefault(); const fd = Object.fromEntries(new FormData(f)); fd._all = new FormData(f); if(onOk(fd, f) !== false){ close(); render(); } });
-  const first = f.querySelector('input,select,textarea'); first && first.focus();
+  f.addEventListener('submit', async e=>{ e.preventDefault(); if(ok.disabled) return;
+    const fd = Object.fromEntries(new FormData(f)); fd._all = new FormData(f);
+    ok.disabled = true;
+    try { if(await onOk(fd, f) !== false){ close(); render(); } }
+    catch(err){ if(err instanceof ApiError && err.status===409) close(); handleApiError(err, f); }   /* 409 狀態已變：關閉對話框並重新取得畫面 */
+    finally { ok.disabled = false; } });
+  const first = f.querySelector('input:not([type=hidden]),select,textarea'); first && first.focus();
+  return f;
 }
+/* 按鈕操作：執行期間停用按鈕，失敗時顯示錯誤 */
+async function act(btn, fn){ if(btn) btn.disabled = true; try { await fn(); } catch(err) { handleApiError(err); } finally { if(btn && btn.isConnected) btn.disabled = false; } }
 const opt = (v,l,sel) => `<option value="${esc(v)}" ${sel==v?'selected':''}>${esc(l)}</option>`;
-const bldGroups = () => { const g = new Map(); DB.buildings.forEach(b=>{ const d=b.department||'其他'; if(!g.has(d)) g.set(d,[]); g.get(d).push(b); }); return [...g]; };
+const bldGroups = () => { const g = new Map(); REF.buildings.forEach(b=>{ const d=b.department||'其他'; if(!g.has(d)) g.set(d,[]); g.get(d).push(b); }); return [...g]; };
 const bldOptions = (sel, any) => (any?opt('',any,sel):'') + bldGroups().map(([d,bs])=>`<optgroup label="${esc(d)}">${bs.map(b=>opt(b.building_id,b.name,sel)).join('')}</optgroup>`).join('');
-/* 樓層選項：常用樓層＋資料中出現過的樓層，依 B 層→地上樓層排序 */
-const floorList = () => { const base = ['B3','B2','B1',...Array.from({length:12},(_,i)=>`${i+1}F`)];
-  const all = [...new Set([...base, ...DB.items.map(i=>String(i.found_floor||'').toUpperCase()).filter(Boolean)])];
-  const rank = f => /^B(\d+)$/.test(f) ? -Number(f.slice(1)) : /^(\d+)F$/.test(f) ? Number(f.slice(0,-1)) : 999;
-  return all.sort((a,b)=>rank(a)-rank(b)); };
-const typeOptions = (sel, any) => (any?opt('',any,sel):'') + DB.types.map(t=>opt(t.type_id,t.name,sel)).join('');
+/* 樓層選項：常用樓層（API 的 floor 為不分大小寫的完全比對） */
+const FLOORS = ['B3','B2','B1',...Array.from({length:12},(_,i)=>`${i+1}F`)];
+const floorList = () => FLOORS;
+const typeOptions = (sel, any) => (any?opt('',any,sel):'') + REF.types.map(t=>opt(t.type_id,t.name,sel)).join('');
 
 /* ---------------- Router ---------------- */
 function parseHash(){
@@ -249,7 +232,7 @@ const navIcon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 function renderChrome(parts){
   const cur = parts.join('/');
   const isOn = h => h==='' ? cur==='' : cur===h || cur.startsWith(h+'/') ||
-    (h==='items'&&parts[0]==='item') || (h==='sessions'&&parts[0]==='session') || (h==='a/sessions'&&cur.startsWith('a/session/'));
+    (h==='items'&&parts[0]==='item') || (h==='sessions'&&parts[0]==='session') || (h==='a/sessions'&&cur.startsWith('a/session/')) || (h==='a/items'&&cur.startsWith('a/item/'));
   $('#mainnav').innerHTML = NAV[state.role].map(([h,l])=>{ const on = isOn(h);
     return `<a href="#/${h}" class="${on?'active':''}"${on?' aria-current="page"':''}>${navIcon(h)}${l}</a>`; }).join('');
   const tag = ROLE_TAG[state.role];
@@ -257,44 +240,55 @@ function renderChrome(parts){
   if(state.role==='guest'){
     $('#userbox').innerHTML = `<a class="signup-btn ${cur==='register'?'on':''}" href="#/register">註冊</a><a class="login-btn ${cur==='login'?'on':''}" href="#/login">${navIcon('login')}登入</a>`;
   } else {
-    const u = usr(meId());
+    const u = state.user;
     const who = `<span class="uavatar">${esc(u.user_name.slice(0,1))}</span><span class="who"><b>${esc(u.user_name)}</b></span>`;
-    $('#userbox').innerHTML = (state.role==='member'
-        ? `<a class="user-chip ${cur==='m/profile'?'on':''}" href="#/m/profile" title="個人資料">${who}</a>`
-        : `<a class="user-chip ${cur===PROFILE_OF[state.role]?'on':''}" href="#/${PROFILE_OF[state.role]}" title="個人資料">${who}</a>`)
+    $('#userbox').innerHTML = `<a class="user-chip ${cur===PROFILE_OF[state.role]?'on':''}" href="#/${PROFILE_OF[state.role]}" title="個人資料">${who}</a>`
       + `<a class="logout-btn" href="guest.html#/" title="登出" data-logout>${navIcon('logout')}<span>登出</span></a>`;
   }
 }
 
-function render(){
+/* 頁面函式為 async（先呼叫 API 再回傳 HTML）；換頁很快時，只顯示最後一次的結果 */
+let renderSeq = 0;
+async function render(){
   if(state.redirecting) return;
+  const seq = ++renderSeq;
   const {parts, q} = parseHash();
   renderChrome(parts);
   const [p0,p1,p2] = parts;
   const guard = (role, fn) => state.role===role ? fn() : loginWall(role);
+  const loading = setTimeout(()=>{ if(seq===renderSeq) $('#app').classList.add('is-loading'); }, 150);
   let html;
-  switch(p0){
-    case undefined:
-      html = pageHome(); break;
-    case 'login': html = state.role==='guest' ? pageLogin() : `<div class="empty">你已登入。<a href="guest.html#/">登出</a></div>`; break;
-    case 'register': html = state.role==='guest' ? pageRegister() : `<div class="empty">你已登入。<a href="guest.html#/">登出</a></div>`; break;
-    case 'map': html = pageMap(); break;
-    case 'types': html = pageTypes(); break;
-    case 'items': html = pageItems(q); break;
-    case 'item': html = pageItem(p1); break;
-    case 'authority': html = pageAuthority(p1); break;
-    case 'sessions': html = pageSessions(); break;
-    case 'session': html = p2 ? pageListing(p1, p2) : pageSession(p1); break;
-    case 'm': html = guard('member', ()=>({profile:mProfile, tracks:mTracks, orders:()=>mOrders(q)}[p1]||mProfile)()); break;
-    case 'a': html = guard('authority', ()=>p1==='session' ? aSession(p2) : p1==='item' ? aItem(p2) : ({profile:pageMyProfile, items:()=>aItems(q), sales:()=>aSales(q), sessions:aSessions, discard:aDiscard}[p1]||(()=>aItems(q)))()); break;
-    case 'ad': html = guard('admin', ()=>({profile:pageMyProfile, dash:()=>adDash(q), rules:adRules, users:()=>adUsers(q)}[p1]||(()=>adDash(q)))()); break;
-    default: html = `<div class="empty">找不到這個頁面。<a href="#/">回首頁</a></div>`;
-  }
+  try {
+    switch(p0){
+      case undefined: html = pageHome(); break;
+      case 'login': html = state.role==='guest' ? pageLogin() : `<div class="empty">你已登入。<a href="guest.html#/" data-logout>登出</a></div>`; break;
+      case 'register': html = state.role==='guest' ? pageRegister() : `<div class="empty">你已登入。<a href="guest.html#/" data-logout>登出</a></div>`; break;
+      case 'map': html = await pageMap(); break;
+      case 'types': html = await pageTypes(); break;
+      case 'items': html = await pageItems(q); break;
+      case 'item': html = await pageItem(p1); break;
+      case 'authority': html = await pageAuthority(p1); break;
+      case 'sessions': html = await pageSessions(); break;
+      case 'session': html = await (p2 ? pageListing(p1, p2) : pageSession(p1)); break;
+      case 'm': html = await guard('member', ()=>({profile:()=>mProfile(q), tracks:()=>mTracks(q), orders:()=>mOrders(q)}[p1]||(()=>mProfile(q)))()); break;
+      case 'a': html = await guard('authority', ()=>p1==='session' ? aSession(p2) : p1==='item' ? aItem(p2) : ({profile:pageMyProfile, items:()=>aItems(q), sales:()=>aSales(q), sessions:()=>aSessions(q), discard:()=>aDiscard(q)}[p1]||(()=>aItems(q)))()); break;
+      case 'ad': html = await guard('admin', ()=>({profile:pageMyProfile, dash:()=>adDash(q), rules:adRules, users:()=>adUsers(q)}[p1]||(()=>adDash(q)))()); break;
+      default: html = `<div class="empty">找不到這個頁面。<a href="#/">回首頁</a></div>`;
+    }
+  } catch(err) {
+    if(seq !== renderSeq) return;
+    if(err instanceof ApiError && err.status===401 && state.role!=='guest'){ handleApiError(err); return; }
+    if(!(err instanceof ApiError)) console.error(err);
+    html = `<div class="empty">${esc(err instanceof ApiError ? err.message : '頁面載入失敗，請重新整理')}。<a href="#/${ROLE_HOME[state.role]}">回首頁</a></div>`;
+  } finally { clearTimeout(loading); }
+  if(seq !== renderSeq) return;
+  $('#app').classList.remove('is-loading');
   $('#app').innerHTML = html;
-  saveDB();
   if(!$('#app [data-wall]')) bind[p0==='m'||p0==='a'||p0==='ad' ? p0+'/'+(p1||'') : p0||'home']?.(q, p1, p2);
 }
 const bind = {};
+/* 頁面函式取得的資料，給該頁的 bind 使用（例如按鈕要用的物品資料） */
+const PAGE = {};
 window.addEventListener('hashchange', ()=>{ render(); window.scrollTo(0,0); });
 
 function loginWall(role){
@@ -370,9 +364,25 @@ function mountHelp(){
   document.addEventListener('click', e=>{ if(!panel.hidden && !root.contains(e.target)) toggle(false); });
 }
 
-/* 登出（POST /api/auth/logout）：清除登入狀態 */
-document.addEventListener('click', e=>{ if(e.target.closest('[data-logout]')) clearLogin(); });
+/* 登出（POST /api/auth/logout 只確認 token 有效，前端丟棄 token 即可） */
+document.addEventListener('click', e=>{ if(e.target.closest('[data-logout]')){ if(getToken()) api('/auth/logout', {method:'POST'}).catch(()=>{}); clearToken(); } });
+
+/* 啟動：抓基礎資料；Member／Authority／Admin 頁面以 GET /api/me 還原登入狀態，角色不符或未登入時回登入頁 */
+async function boot(){
+  try {
+    const me = state.role !== 'guest' && getToken() ? api('/me').catch(err=>{ if(err.status===401) return null; throw err; }) : null;
+    const [u] = await Promise.all([me, loadRef()]);
+    if(state.role !== 'guest'){
+      if(!u || u.role !== state.role){ state.redirecting = true; if(!u) clearToken(); location.replace(u ? ROLE_PAGE[u.role] : 'guest.html#/login'); return; }
+      state.user = u;
+    }
+  } catch(err) {
+    $('#app').innerHTML = `<div class="empty">${esc(err.message || '無法連線到伺服器')}。請確認後端已啟動後重新整理頁面。</div>`;
+    return;
+  }
+  render();
+}
 
 /* 所有腳本載入後再啟動 */
-window.addEventListener('DOMContentLoaded', render);
+window.addEventListener('DOMContentLoaded', boot);
 window.addEventListener('DOMContentLoaded', mountHelp);

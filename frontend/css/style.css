@@ -734,3 +734,26 @@ tr.sess-row-live td:first-child b{color:#3F5E2A}
 .auth-note{margin:14px 0 0;padding-top:12px;border-top:1px dashed var(--line)}
 .auth-link{color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .auth-link:hover{text-decoration-color:currentColor}
+
+/* 載入中：API 回應超過 150ms 時淡化舊畫面 */
+#app.is-loading{opacity:.55;pointer-events:none;transition:opacity .2s}
+/* 文字樣式的按鈕（追蹤列表「查看全部」） */
+.link-btn{background:none;border:0;padding:0;margin-top:4px;color:var(--accent-ink, inherit);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font:inherit}
+/* Member 臨櫃認領碼 */
+.claim-card{display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin-top:16px;padding:20px 26px}
+.claim-text{flex:1;min-width:240px}
+.claim-text h3{margin:0 0 6px}
+.claim-text p{margin:0}
+.claim-out{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.claim-code{display:grid;grid-template-columns:auto auto;gap:4px 14px;align-items:baseline;margin:0}
+.claim-code dt{color:var(--muted);font-size:13px}
+.claim-code dd{margin:0;font-weight:700}
+.claim-num{font-size:28px;letter-spacing:.18em;font-variant-numeric:tabular-nums}
+.claim-exp{margin:0}
+/* Authority 登記領回：會員認領碼欄位 */
+.claim-fields{margin:14px 0 0;padding:10px 14px 14px;border:1px dashed var(--line);border-radius:12px}
+.claim-fields legend{padding:0 6px;font-weight:700;font-size:14px}
+.claim-fields p{margin:0 0 10px}
+/* 訂單卡片的商品照片 */
+.ord-photo{display:flex;align-items:center;justify-content:center;aspect-ratio:1;overflow:hidden;border-radius:12px}
+.ord-photo img{width:100%;height:100%;object-fit:cover}

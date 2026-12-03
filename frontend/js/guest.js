@@ -119,7 +119,7 @@ function pageHome(){
   <footer class="site-footer">
     <div class="sf-brand">
       <a class="sf-logo" href="#/"><img src="assets/logo.png" alt=""><b>NTU Lost &amp; Found</b></a>
-      <span>© ${NOW.getFullYear()} NTU Lost &amp; Found 臺大整合式失物招領平台</span>
+      <span>© ${new Date().getFullYear()} NTU Lost &amp; Found 臺大整合式失物招領平台</span>
       <span>聯絡信箱：<a class="sf-mail" href="mailto:NTU_bridge_trial11@demogfe.com">NTU_bridge_trial11@demogfe.com</a></span>
     </div>
     <p class="sf-slogan">PICK UP · KEEP SAFE · REUNITE</p>
@@ -185,18 +185,20 @@ const MAP_LABELS = [   /* [文字, x, y, 旋轉角度, 樣式]：x、y 為道路
 /* 地標建築：在地圖上直接標名稱 */
 const LANDMARKS = {BD014:'總圖書館', BD006:'普通教學館', BD011:'共同教學館', BD001:'綜合體育館', BD003:'新生教學館', BD013:'活大', BD025:'二活', BD301:'社科院'};
 const campusLabels = () => `<svg class="campus-labels" viewBox="0 0 1515 1038" aria-hidden="true">${MAP_LABELS.map(([t,x,y,r,k])=>`<text class="ml-${k}" x="${x}" y="${y}" transform="rotate(${r} ${x} ${y})">${t}</text>`).join('')}</svg>`;
-function pageMap(){
-  const cnt = id => DB.items.filter(i=>i.found_building_id===id && i.current_status==='claiming').length;
-  const total = DB.buildings.reduce((n,b)=>n+cnt(b.building_id),0);
-  const pins = DB.buildings.filter(b=>b.x!=null).map(b=>{ const n=cnt(b.building_id);
-    return `<a class="bpin ${n?'has':''}" data-b="${b.building_id}" style="left:${b.x}%;top:${b.y}%" href="#/items?building_id=${b.building_id}&status=claiming" aria-label="${esc(b.name)}，招領中 ${n} 件">
+/* 依地點搜尋：各建築物招領中件數（GET /api/buildings/claiming-counts），地圖座標由前端維護（MAP_POS） */
+async function pageMap(){
+  const counts = await api('/buildings/claiming-counts');
+  const cnt = id => counts[id] || 0;
+  const total = Object.values(counts).reduce((a,b)=>a+b, 0);
+  const pins = REF.buildings.filter(b=>MAP_POS[b.building_id]).map(b=>{ const n=cnt(b.building_id), [x,y] = MAP_POS[b.building_id];
+    return `<a class="bpin ${n?'has':''}" data-b="${b.building_id}" style="left:${x}%;top:${y}%" href="#/items?building_id=${b.building_id}&status=claiming" aria-label="${esc(b.name)}，招領中 ${n} 件">
       ${n?`<span class="bpin-n">${n}</span>`:'<span class="bpin-dot"></span>'}<span class="bpin-tip">${esc(b.name)}${n?`・${n} 件`:''}</span></a>`; }).join('');
-  const active = DB.buildings.filter(b=>cnt(b.building_id)).sort((a,b)=>cnt(b.building_id)-cnt(a.building_id));
+  const active = REF.buildings.filter(b=>cnt(b.building_id)).sort((a,b)=>cnt(b.building_id)-cnt(a.building_id));
   const groups = (active.length ? [['目前有招領物品', active]] : []).concat(bldGroups());
-  const marks = Object.entries(LANDMARKS).map(([id,label])=>{ const b = bld(id); if(b.x==null) return '';
-    return `<span class="blandmark ${cnt(id)?'below':''}" style="left:${b.x}%;top:${b.y}%">${esc(label)}</span>`; }).join('');
+  const marks = Object.entries(LANDMARKS).map(([id,label])=>{ const p = MAP_POS[id]; if(!p) return '';
+    return `<span class="blandmark ${cnt(id)?'below':''}" style="left:${p[0]}%;top:${p[1]}%">${esc(label)}</span>`; }).join('');
   const list = groups.map(([d,bs])=>`<div class="bgroup"><div class="bgroup-h">${esc(d)}</div>${bs.map(b=>{ const n=cnt(b.building_id);
-    return `<a class="brow ${n?'':'zero'}" data-b="${b.building_id}" data-name="${esc(b.name)}" href="#/items?building_id=${b.building_id}&status=claiming"><span>${esc(b.name)}${b.x==null?'<span class="brow-off" title="地圖上未標示">・未標示</span>':''}</span><span class="brow-n">${n}</span></a>`; }).join('')}</div>`).join('');
+    return `<a class="brow ${n?'':'zero'}" data-b="${b.building_id}" data-name="${esc(b.name)}" href="#/items?building_id=${b.building_id}&status=claiming"><span>${esc(b.name)}${MAP_POS[b.building_id]?'':'<span class="brow-off" title="地圖上未標示">・未標示</span>'}</span><span class="brow-n">${n}</span></a>`; }).join('')}</div>`).join('');
   return `
   <div class="page-head"><div><h2>依地點快速查詢</h2><p>點選地圖上的標記或右側建築物，查看在該處拾獲、仍在招領中的物品。</p></div></div>
   <div class="campus">
@@ -226,29 +228,14 @@ bind['map'] = () => {
   document.querySelectorAll('#blist .brow').forEach(r=>{ r.onmouseenter=r.onfocus=()=>hl(r.dataset.b,true); r.onmouseleave=r.onblur=()=>hl(r.dataset.b,false); });
 };
 
-function pageTypes(){
+/* 依類別搜尋：各類別招領中件數（GET /api/types/claiming-counts） */
+async function pageTypes(){
+  const counts = await api('/types/claiming-counts');
   return `
   <div class="page-head"><div><h2>依物品類別快速查詢</h2><p>選擇物品類別，查看目前招領中的物品。</p></div></div>
-  <div class="grid type-grid">${DB.types.map(t=>{
-    const n = DB.items.filter(i=>i.type_id===t.type_id && i.current_status==='claiming').length;
-    return `<a class="type-card" href="#/items?type_id=${t.type_id}&status=claiming"><div class="ico">${ico(t)}</div><b>${esc(t.name)}</b><span class="muted small">招領中 ${n} 件</span></a>`;
-  }).join('')}</div>`;
+  <div class="grid type-grid">${REF.types.map(t=>`<a class="type-card" href="#/items?type_id=${t.type_id}&status=claiming"><div class="ico">${ico(t)}</div><b>${esc(t.name)}</b><span class="muted small">招領中 ${counts[t.type_id]||0} 件</span></a>`).join('')}</div>`;
 }
 
-function filterItems(list, q){
-  return list.filter(i=>{
-    if(q.q){ const k=q.q.toLowerCase(); if(!(i.name+i.description+i.location_description+typ(i.type_id).name).toLowerCase().includes(k)) return false; }
-    if(q.type_id && i.type_id!==q.type_id) return false;
-    if(q.building_id && i.found_building_id!==q.building_id) return false;
-    if(q.color && !qList(q.color).some(c=>i.colors.includes(c))) return false;
-    if(q.floor && String(i.found_floor||'').toUpperCase()!==q.floor.toUpperCase()) return false;
-    if(q.status && q.status!=='all' && i.current_status!==q.status) return false;   /* all＝不限狀態 */
-    if(q.found_from && D(i.found_time) < D(q.found_from)) return false;
-    if(q.found_to && D(i.found_time) > D(q.found_to+'T23:59')) return false;
-    return true;
-  }).sort((a,b)=>{ const k = q.sort==='found_time_desc' ? 'found_time' : 'record_time';   /* API 預設 record_time_desc */
-    return D(b[k])-D(a[k]) || String(b.item_id).localeCompare(String(a.item_id)); });
-}
 /* 線框圖：一排「目前篩選條件」＋「查詢框」，進階條件收在可展開區塊 */
 function filterBar(q, statuses, base){
   const adv = ['type_id','building_id','floor','color','found_from','found_to','sort'].some(k=>q[k]);   /* 狀態有預設值（招領中），不因它展開 */
@@ -256,7 +243,7 @@ function filterBar(q, statuses, base){
     <div class="filter-row">
       <div class="filter-chips">${activeChips(q, base)}</div>
       <div class="filter-search">
-        <input name="q" value="${esc(q.q||'')}" placeholder="查詢：名稱、描述、地點" aria-label="關鍵字查詢">
+        <input name="q" value="${esc(q.q||'')}" placeholder="查詢：名稱、描述、地點、類別" aria-label="關鍵字查詢">
         <button class="btn primary sm">查詢</button>
       </div>
     </div>
@@ -277,7 +264,7 @@ function filterBar(q, statuses, base){
   </form>`;
 }
 function activeChips(q, base){
-  const L = {q:v=>`關鍵字：${v}`, type_id:v=>`類別：${typ(v).name}`, building_id:v=>`建築：${bld(v).name}`, floor:v=>`樓層：${v}`, color:v=>`顏色：${v}`, status:v=>`狀態：${STATUS[v]}`, found_from:v=>`自 ${v}`, found_to:v=>`至 ${v}`, sort:v=>v==='found_time_desc'?'依拾獲時間排序':''};
+  const L = {q:v=>`關鍵字：${v}`, type_id:v=>`類別：${typ(v).name}`, building_id:v=>`建築：${bld(v).name}`, floor:v=>`樓層：${v}`, color:v=>`顏色：${v}`, status:v=>`狀態：${STATUS[v]||v}`, found_from:v=>`自 ${v}`, found_to:v=>`至 ${v}`, sort:v=>v==='found_time_desc'?'依拾獲時間排序':''};
   const cs = Object.entries(q).filter(([k,v])=>v && L[k] && !(k==='status' && v==='all')).flatMap(([k,v])=>MULTI_KEYS.includes(k) ? qList(v).map(x=>[k,x]) : [[k,v]]);
   const without = (k, v) => { const p = new URLSearchParams(q);
     const rest = MULTI_KEYS.includes(k) ? qList(q[k]).filter(x=>x!==v) : [];
@@ -292,102 +279,94 @@ function bindFilter(base){
   $('#clear-filter').onclick = () => go(base);
 }
 
-/* 拾獲物清單（GET /api/items）：預設只看「招領中」（API 第 4 節建議），分頁每頁 20 筆、最多前 1000 筆 */
-function pageItems(q){
+/* 拾獲物清單（GET /api/items）：預設只看「招領中」（API 第 4 節），分頁每頁 20 筆、最多前 1000 筆 */
+async function pageItems(q){
   q = {status:'claiming', ...q};
-  const {rows, meta, error} = paginate(filterItems(DB.items, q), q);
+  const {data:rows, meta, error} = await listOrError(()=>api('/items', {query:itemQuery(q)}));
   return `
-  <div class="page-head"><div><h2>拾獲物清單</h2><p>${totalText(meta)}</p></div></div>
+  <div class="page-head"><div><h2>拾獲物清單</h2><p>${error ? '' : totalText(meta)}</p></div></div>
   ${filterBar(q, Object.keys(STATUS), '#/items')}
-  ${error ? `<div class="empty">${error}</div>` : rows.length ? `<div class="table-wrap"><table class="item-table">
+  ${error ? `<div class="empty">${esc(error)}</div>` : rows.length ? `<div class="table-wrap"><table class="item-table">
     <thead><tr><th>物品</th><th>顏色</th><th>拾獲地點</th><th>拾獲時間</th><th>狀態</th></tr></thead>
     <tbody>${rows.map(i=>`<tr data-href="#/item/${i.item_id}">
-      <td><a href="#/item/${i.item_id}"><b>${ico(typ(i.type_id))} ${esc(i.name)}</b></a></td>
+      <td><a href="#/item/${i.item_id}"><b>${ico(i.type)} ${esc(i.name)}</b></a></td>
       <td><div class="row small">${colorChips(i.colors)}</div></td>
-      <td>${esc(bld(i.found_building_id).name)} ${esc(i.found_floor||'')}<div class="muted small">${esc(i.location_description||'')}</div></td>
+      <td>${esc(i.found_building.name)} ${esc(i.found_floor||'')}</td>
       <td>${fmt(i.found_time)}</td>
       <td>${tag(i.current_status)}</td>
     </tr>`).join('')}</tbody></table></div>${pager(meta, '#/items', q)}`
   : `<div class="empty">沒有符合條件的物品。</div>`}`;
 }
-bind.items = () => {
-  bindFilter('#/items');
-  document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a')) go(tr.dataset.href); });
-};
+const bindRowLinks = () => document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a,button')) go(tr.dataset.href); });
+bind.items = () => { bindFilter('#/items'); bindRowLinks(); };
 
-/* 販售商品照片：有上傳照片用照片，否則用物品類別插圖（確保每件販售品都有圖） */
+/* 販售商品照片：有上傳照片用照片，否則用物品類別插圖 */
 const salePhoto = (x, t) => x.photo_url ? `<img src="${esc(x.photo_url)}" alt="${esc(x.selling_name)}">` : ico(t);
-/* 拾獲紀錄頁：只顯示 ITEM 資料表的欄位（外鍵以名稱呈現） */
-function pageItem(id){
-  const it = item(id);
-  if(!it) return `<div class="empty">找不到物品 ${esc(id)}</div>`;
-  const t = typ(it.type_id);
+/* 拾獲紀錄頁（GET /api/items/{item_id} → ItemDetail） */
+async function pageItem(id){
+  const it = await api(`/items/${encodeURIComponent(id)}`);
   return `
-  <div class="page-head"><div><h2>${ico(t)} ${esc(it.name)}</h2><p>物品編號 ${esc(it.item_id)}</p></div></div>
+  <div class="page-head"><div><h2>${ico(it.type)} ${esc(it.name)}</h2><p>物品編號 ${esc(it.item_id)}</p></div></div>
   <div class="card item-record">
     <h3 style="margin-bottom:12px">拾獲紀錄</h3>
     <dl class="kv">
       <dt>物品名稱</dt><dd>${esc(it.name)}</dd>
-      <dt>物品類別</dt><dd>${esc(t.name)}</dd>
+      <dt>物品類別</dt><dd>${esc(it.type.name)}</dd>
+      <dt>顏色</dt><dd>${it.colors.length?colorChips(it.colors):'—'}</dd>
       <dt>物品描述</dt><dd>${esc(it.description||'—')}</dd>
       <dt>拾獲時間</dt><dd>${fmt(it.found_time)}</dd>
       <dt>登記時間</dt><dd>${fmt(it.record_time)}</dd>
-      <dt>拾獲建築物</dt><dd>${esc(bld(it.found_building_id).name)}</dd>
+      <dt>拾獲建築物</dt><dd>${esc(it.found_building.name)}</dd>
       <dt>拾獲樓層</dt><dd>${esc(it.found_floor||'—')}</dd>
       <dt>拾獲位置描述</dt><dd>${esc(it.location_description||'—')}</dd>
-      <dt>保管單位</dt><dd>${authLink(it.authority_id)}</dd>
+      <dt>保管單位</dt><dd>${authLink(it.authority)}</dd>
+      <dt>招領期限</dt><dd>${fmtD(it.claim_deadline)}</dd>
       <dt>目前狀態</dt><dd>${tag(it.current_status)}</dd>
     </dl>
   </div>`;
 }
 
 /* 保管單位詳情（GET /api/authorities/{authority_id} → Authority：名稱、所在建築物、聯絡方式）
-   下方列出該單位進行中與即將開始的拍賣會（GET /api/sessions?authority_id=） */
-function pageAuthority(aid){
-  const u = DB.users.find(x=>x.user_id===aid && x.role==='authority');
-  if(!u) return `<div class="empty">找不到這個保管單位。<a href="#/">回首頁</a></div>`;
-  const b = authBld(aid);
-  const order = {ongoing:0, upcoming:1};
-  const ss = DB.sessions.filter(s=>s.authority_id===aid && sessPhase(s)!=='ended')
-    .sort((x,y)=>order[sessPhase(x)]-order[sessPhase(y)] || D(x.start_time)-D(y.start_time));
+   下方列出該單位進行中與即將開始的拍賣會（GET /api/sessions?authority_id=&phase=ongoing&phase=upcoming） */
+async function pageAuthority(aid){
+  const [a, {data:ss}] = await Promise.all([api(`/authorities/${encodeURIComponent(aid)}`), api('/sessions', {query:{authority_id:aid, phase:['ongoing','upcoming'], page_size:100}})]);
+  const b = bld(a.building?.building_id);
   return `
-  <div class="page-head"><div><h2>${esc(u.user_name)}</h2><p>保管單位</p></div></div>
+  <div class="page-head"><div><h2>${esc(a.user_name)}</h2><p>保管單位</p></div></div>
   <div class="card auth-card">
     <dl class="kv">
-      <dt>所在建築物</dt><dd>${esc(b.name||'—')}${b.department?`<div class="muted small">${esc(b.department)}</div>`:''}</dd>
-      <dt>電子郵件</dt><dd><a href="mailto:${esc(u.email)}">${esc(u.email)}</a></dd>
-      <dt>電話</dt><dd><a href="tel:${esc(u.phone_number)}">${esc(u.phone_number)}</a></dd>
+      <dt>所在建築物</dt><dd>${esc(a.building?.name||'—')}${b.department?`<div class="muted small">${esc(b.department)}</div>`:''}</dd>
+      <dt>電子郵件</dt><dd><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></dd>
+      <dt>電話</dt><dd><a href="tel:${esc(a.phone_number)}">${esc(a.phone_number)}</a></dd>
     </dl>
     <p class="muted small auth-note">領回物品或拍賣付款取貨，請先以電話或電子郵件與保管單位確認服務時間。</p>
   </div>
   <h3 class="sec-title">拍賣會</h3>
   ${ss.length ? `<div class="table-wrap"><table class="item-table">
     <thead><tr><th>場次</th><th>開放時間</th><th>商品數</th><th>狀態</th></tr></thead>
-    <tbody>${ss.map(s=>{ const ph = sessPhase(s); return `<tr data-href="#/session/${s.session_id}">
+    <tbody>${ss.map(s=>`<tr data-href="#/session/${s.session_id}">
       <td><a href="#/session/${s.session_id}"><b>${esc(sessDate(s))}</b></a><div class="muted small">${esc(s.session_id)}</div></td>
       <td>${fmt(s.start_time)}<div class="muted small">至 ${fmt(s.end_time)}</div></td>
-      <td>${DB.sellingItems.filter(x=>x.session_id===s.session_id).length} 件</td>
-      <td><span class="tag ${ph==='ongoing'?'':'tag-soon'}">${PHASE[ph]}</span></td></tr>`; }).join('')}</tbody></table></div>`
+      <td>${s.item_count} 件</td>
+      <td><span class="tag ${s.phase==='ongoing'?'':'tag-soon'}">${PHASE[s.phase]}</span></td></tr>`).join('')}</tbody></table></div>`
   : '<div class="empty">目前沒有進行中或即將開始的拍賣會。</div>'}`;
 }
-bind.authority = () => document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a')) go(tr.dataset.href); });
+bind.authority = bindRowLinks;
 
-function pageSessions(){
-  /* 只顯示進行中與尚未開始的場次（已結束不列出）；進行中在前，同組依開始時間排序 */
-  const order = {ongoing:0, upcoming:1};
-  const list = DB.sessions.filter(s=>sessPhase(s)!=='ended')
-    .sort((x,y)=>order[sessPhase(x)]-order[sessPhase(y)] || D(x.start_time)-D(y.start_time));
+/* 拍賣會列表（GET /api/sessions?phase=ongoing&phase=upcoming）：已結束不列出；API 依進行中、尚未開始排序 */
+async function pageSessions(){
+  const {data:list} = await api('/sessions', {query:{phase:['ongoing','upcoming'], page_size:100}});
   return `
   <div class="page-head"><div><h2>拍賣會列表</h2><p>超過認領期限仍無人領回的物品，由保管單位以固定價格重新上架，定時開賣、先搶先得。</p></div></div>
   ${saleSteps()}
   ${list.length ? `<div class="table-wrap"><table class="item-table">
     <thead><tr><th>場次</th><th>保管單位</th><th>開放時間</th><th>商品數</th><th>狀態</th></tr></thead>
-    <tbody>${list.map(s=>{ const ph = sessPhase(s), n = DB.sellingItems.filter(x=>x.session_id===s.session_id).length;
+    <tbody>${list.map(s=>{ const ph = s.phase;
       return `<tr data-href="#/session/${s.session_id}" class="${ph==='ongoing'?'sess-live':''}">
       <td><a href="#/session/${s.session_id}"><b>${esc(sessDate(s))}</b></a><div class="muted small">${esc(s.session_id)}</div></td>
-      <td>${authLink(s.authority_id)}<div class="muted small">${esc(authBld(s.authority_id).name)}</div></td>
+      <td>${authLink(s.authority)}<div class="muted small">${esc(s.authority.building?.name||'')}</div></td>
       <td>${fmt(s.start_time)}<div class="muted small">至 ${fmt(s.end_time)}</div></td>
-      <td>${n} 件</td>
+      <td>${s.item_count} 件</td>
       <td>${ph==='ongoing' ? `<div class="live-cell"><span class="live-badge"><span class="sb-pulse" aria-hidden="true"></span>進行中</span><a class="live-cta" href="#/session/${s.session_id}"><span class="lc-time">剩 ${timeLeft(s.end_time)}</span><span class="lc-go">去逛逛 →</span></a></div>` : `<span class="tag tag-soon">${PHASE[ph]}</span>`}</td>
     </tr>`; }).join('')}</tbody></table></div>`
   : `<div class="empty">目前沒有進行中或即將開始的拍賣會。</div>`}`;
@@ -404,22 +383,23 @@ function saleSteps(){
 }
 /* 距離某時間點還有多久（顯示用） */
 function timeLeft(to){
-  const ms = D(to) - NOW; if(ms <= 0) return '';
+  const ms = D(to) - Date.now(); if(ms <= 0) return '';
   const d = Math.floor(ms/DAY), h = Math.floor(ms%DAY/36e5), m = Math.floor(ms%36e5/6e4);
   return d ? `${d} 天 ${h} 小時` : h ? `${h} 小時 ${m} 分` : `${m} 分鐘`;
 }
-bind.sessions = () => {
-  document.querySelectorAll('.item-table tr[data-href]').forEach(tr=>tr.onclick = e => { if(!e.target.closest('a')) go(tr.dataset.href); });
-};
-function pageSession(id){
-  const s = sess(id);
-  if(!s) return `<div class="empty">找不到場次</div>`;
-  const ph = sessPhase(s);
-  // 已在其他場次被預約 / 售出的物品要隱藏
-  const list = DB.sellingItems.filter(x=>x.session_id===id).filter(x=>{
-    const active = DB.sales.find(sa=>sa.item_id===x.item_id && ['pending_payment','completed'].includes(sa.status));
-    return !active || active.session_id===id;
-  });
+bind.sessions = bindRowLinks;
+
+/* 上架品在某場次中的預約狀態：availability 以此場次的交易判斷（API 第 1 節）；my_sale 只有商品詳情有 */
+function listingState(x, ph, mySale){
+  const canBuy = x.availability==='available' && ph==='ongoing' && state.role==='member';
+  const label = mySale ? (mySale.status==='completed'?'已購買':'待付款') : x.availability!=='available' ? AVAILABILITY[x.availability]
+    : ph==='upcoming' ? '尚未開賣' : ph==='ended' ? '場次已結束' : state.role!=='member' ? '登入後預約' : '立即預約';
+  return {canBuy, label, taken: x.availability!=='available'};
+}
+/* 場次頁（GET /api/sessions/{id} → SessionDetail）：在其他場次已被預約的物品不會出現在 items */
+async function pageSession(id){
+  const s = await api(`/sessions/${encodeURIComponent(id)}`), ph = s.phase;
+  PAGE.session = s;
   return `
   <div class="page-head"><div><h2>${esc(sessLabel(s))}</h2><p>${fmt(s.start_time)} – ${fmt(s.end_time)}</p></div>
     <div class="sess-banner sess-banner--${ph}"><div class="sb-main">${ph==='ongoing' ? `<span class="sb-pulse" aria-hidden="true"></span>開賣中・距離結束還有 <b>${timeLeft(s.end_time)}</b>`
@@ -427,70 +407,64 @@ function pageSession(id){
       : '本場次已結束'}</div></div></div>
   ${ph==='ended'?`<div class="notice" style="margin-bottom:16px">已成立的預約仍可在付款期限內完成交易。</div>`:''}
   ${state.role==='guest' && ph==='ongoing'?`<div class="notice" style="margin-bottom:16px"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</div>`:''}
-  <div class="deals">${list.map(x=>{
-    const {it, sale, canBuy, label} = listingState(x, s);
-    return `<div class="deal ${sale?'deal--taken':''}">
-      <div class="deal-photo">${salePhoto(x, typ(it.type_id))}
-        <span class="deal-only">${sale ? (sale.status==='completed'?'已售出':'已被預約') : '僅此一件'}</span>
+  <div class="deals">${s.items.map(x=>{
+    const {canBuy, label, taken} = listingState(x, ph);
+    return `<div class="deal ${taken?'deal--taken':''}">
+      <div class="deal-photo">${salePhoto(x, x.type)}
+        <span class="deal-only">${taken ? AVAILABILITY[x.availability] : '僅此一件'}</span>
         <span class="deal-price"><small>NT$</small>${x.price}</span>
       </div>
       <div class="deal-body">
         <b class="deal-name">${esc(x.selling_name)}</b>
-        <span class="deal-desc">${esc(it.description||'')}</span>
+        <span class="deal-desc">${esc(x.description||'')}</span>
         <button class="btn deal-btn ${canBuy?'primary':''}" ${canBuy?`data-reserve="${x.item_id}"`:'disabled'}>${label}</button>
-        <a class="btn deal-btn deal-info" href="#/session/${id}/${it.item_id}">查看商品資訊</a>
+        <a class="btn deal-btn deal-info" href="#/session/${s.session_id}/${x.item_id}">查看商品資訊</a>
       </div>
     </div>`;
   }).join('') || '<div class="empty">此場次尚無商品</div>'}</div>`;
 }
-/* 上架品（SELLING_ITEM）在某場次中的預約狀態 */
-function listingState(x, s){
-  const it = item(x.item_id), ph = sessPhase(s);
-  const sale = DB.sales.find(sa=>sa.item_id===x.item_id && sa.session_id===s.session_id && ['pending_payment','completed'].includes(sa.status));
-  const canBuy = !sale && ph==='ongoing' && it.current_status==='selling' && state.role==='member';
-  const label = sale ? (sale.status==='completed'?'已售出':'已被預約') : ph==='upcoming' ? '尚未開賣' : ph==='ended' ? '場次已結束' : it.current_status!=='selling' ? '不可預約' : state.role!=='member' ? '登入後預約' : '立即預約';
-  return {it, sale, canBuy, label, ph};
-}
-/* 上架品頁：顯示 SELLING_ITEM 的刊登資訊（展示名稱、照片、售價），與拾獲物頁（ITEM）分開 */
-function pageListing(sid, iid){
-  const s = sess(sid), x = DB.sellingItems.find(l=>l.session_id===sid && l.item_id===iid);
-  if(!s || !x) return `<div class="empty">找不到此上架商品。<a href="#/sessions">回拍賣會列表</a></div>`;
-  const {it, sale, canBuy, label, ph} = listingState(x, s);
-  const t = typ(it.type_id), a = usr(s.authority_id), ab = authBld(s.authority_id);
-  const elsewhere = DB.sales.find(sa=>sa.item_id===iid && sa.session_id!==sid && ['pending_payment','completed'].includes(sa.status));
-  if(elsewhere) return `<div class="empty">此商品已在其他場次被預約。<a href="#/session/${sid}">回 ${esc(sessLabel(s))}</a></div>`;
+/* 上架品頁（GET /api/sessions/{sid}/items/{iid} → SellingItemDetail）：刊登資訊（展示名稱、照片、售價）與我的預約狀態 */
+async function pageListing(sid, iid){
+  let x;
+  try { x = await api(`/sessions/${encodeURIComponent(sid)}/items/${encodeURIComponent(iid)}`); }
+  catch(err) { if(err.code==='ITEM_RESERVED_ELSEWHERE' || err.status===404) return `<div class="empty">${esc(err.message)}。<a href="#/session/${esc(sid)}">回場次</a></div>`; throw err; }
+  const s = x.session;
+  PAGE.session = {...s, items:[x]};
+  const {canBuy, label, taken} = listingState(x, s.phase, x.my_sale);
   return `
-  <div class="listing ${sale?'deal--taken':''}">
-    <div class="listing-photo deal-photo">${salePhoto(x, t)}
-      <span class="deal-only">${sale ? label : '僅此一件'}</span>
+  <div class="listing ${taken?'deal--taken':''}">
+    <div class="listing-photo deal-photo">${salePhoto(x, x.type)}
+      <span class="deal-only">${taken ? label : '僅此一件'}</span>
     </div>
     <div class="listing-info">
       <h2>${esc(x.selling_name)}</h2>
       <div class="listing-price"><small>NT$</small>${x.price}</div>
       <button class="btn deal-btn listing-btn ${canBuy?'primary':''}" ${canBuy?`data-reserve="${x.item_id}"`:'disabled'}>${label}</button>
-      ${state.role==='guest' && ph==='ongoing' && !sale ? `<p class="muted small" style="margin:8px 0 0"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</p>`:''}
+      ${x.my_sale?.status==='pending_payment' ? `<p class="muted small" style="margin:8px 0 0">請於 <b>${fmt(x.my_sale.payment_deadline)}</b> 前完成付款，詳見<a href="#/m/orders">我的預約</a>。</p>`:''}
+      ${state.role==='guest' && s.phase==='ongoing' && !taken ? `<p class="muted small" style="margin:8px 0 0"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</p>`:''}
       <div class="card listing-card">
         <h3 style="margin-bottom:12px">商品資訊</h3>
         <dl class="kv">
-          <dt>販售場次</dt><dd><a class="sess-btn" href="#/session/${sid}">${esc(sessLabel(s))} →</a></dd>
-          <dt>付款取貨</dt><dd>${authLink(s.authority_id)}（${esc(ab.name)}）</dd>
-          <dt>類別</dt><dd>${esc(t.name)}</dd>
-          <dt>顏色</dt><dd>${colorChips(it.colors)}</dd>
-          <dt>外觀描述</dt><dd>${esc(it.description||'—')}</dd>
+          <dt>販售場次</dt><dd><a class="sess-btn" href="#/session/${s.session_id}">${esc(sessLabel(s))} →</a></dd>
+          <dt>付款取貨</dt><dd>${authLink(s.authority)}（${esc(s.authority.building?.name||'')}）</dd>
+          <dt>類別</dt><dd>${esc(x.type.name)}</dd>
+          <dt>顏色</dt><dd>${x.colors.length?colorChips(x.colors):'—'}</dd>
+          <dt>外觀描述</dt><dd>${esc(x.description||'—')}</dd>
         </dl>
       </div>
-      <a class="listing-origin" href="#/item/${it.item_id}">查看此物品的拾獲紀錄 →</a>
+      <a class="listing-origin" href="#/item/${x.item_id}">查看此物品的拾獲紀錄 →</a>
     </div>
   </div>`;
 }
-bind.session = (q, id) => {
+/* 預約（POST /api/sessions/{sid}/items/{iid}/reserve）：多人同時預約只有一人成功，其餘 409 ITEM_ALREADY_RESERVED */
+bind.session = () => {
+  const s = PAGE.session;
   document.querySelectorAll('[data-reserve]').forEach(b=>b.onclick=()=>{
-    const it = item(b.dataset.reserve), x = DB.sellingItems.find(s=>s.item_id===it.item_id && s.session_id===id);
+    const x = s.items.find(i=>i.item_id===b.dataset.reserve);
     modal('確認預約購買', `<p><b>${esc(x.selling_name)}</b>　NT$ ${x.price}</p>
-      <p class="muted small">預約成立後物品將為你保留，請於 <b>${fmt(new Date(NOW.getTime()+7*DAY))}</b> 前至「${esc(usr(sess(id).authority_id).user_name)}」完成付款與取貨，逾期將自動取消。</p>`, ()=>{
-      if(it.current_status!=='selling'){ toast('手腳慢了一步，此物品已被預約'); return; }
-      DB.sales.push({sale_id:nextId(DB.sales,'sale_id','SA'), item_id:it.item_id, session_id:id, buyer_user_id:meId(), order_time:tick().toISOString(), pickup_time:null, status:'pending_payment'});
-      setStatus(it,'pending_payment');
+      <p class="muted small">預約成立後物品將為你保留，請於 <b>${fmt(new Date(Date.now()+7*DAY))}</b> 前至「${esc(s.authority.user_name)}」完成付款與取貨，逾期將自動取消。</p>`, async ()=>{
+      try { await api(`/sessions/${s.session_id}/items/${x.item_id}/reserve`, {method:'POST'}); }
+      catch(err) { if(err.code==='ITEM_ALREADY_RESERVED'){ toast('手腳慢了一步，此物品已被預約'); return; } throw err; }
       toast('預約成功！可在「我的預約與交易」查看');
     }, '確認預約');
   });
@@ -511,18 +485,19 @@ function pageLogin(){
   </div>`;
 }
 bind.login = () => {
-  const f = $('#login-form'), box = $('#login-err');
-  f.onsubmit = e => { e.preventDefault();
+  const f = $('#login-form'), box = $('#login-err'), btn = f.querySelector('.auth-submit');
+  f.onsubmit = async e => { e.preventDefault();
     const d = Object.fromEntries(new FormData(f)), err = {};
     if(!d.email.trim()) err.email = '請輸入電子郵件';
     if(!d.passwd) err.passwd = '請輸入密碼';
     box.hidden = true;
     if(!showErrors(f, err)) return;
-    const u = DB.users.find(x=>x.email.toLowerCase()===d.email.trim().toLowerCase());
-    /* 帳號不存在或密碼錯誤一律回同一個訊息（401），避免洩漏哪些 email 已註冊 */
-    if(!u || u.passwd !== d.passwd){ box.textContent = '電子郵件或密碼錯誤'; box.hidden = false; return; }
-    if(userStatus(u)==='deleted'){ box.textContent = '此帳號已停用，無法登入'; box.hidden = false; return; }
-    setLogin(u); saveDB(); location.href = ROLE_PAGE[u.role];
+    btn.disabled = true;
+    /* 帳號不存在或密碼錯誤：401 INVALID_CREDENTIALS；帳號已停用：403 ACCOUNT_DISABLED */
+    try { finishLogin(await api('/auth/login', {method:'POST', body:{email:d.email.trim(), passwd:d.passwd}})); }
+    catch(e2) { btn.disabled = false;
+      if(e2.errors) showErrors(f, Object.fromEntries(Object.entries(e2.errors).map(([k,v])=>[k,[].concat(v).join('、')])));
+      box.textContent = e2.message; box.hidden = false; }
   };
 };
 
@@ -534,7 +509,7 @@ function pageRegister(){
     <form class="card auth-form" id="register-form" novalidate>
       <label class="field">使用者名稱 *<input name="user_name" required maxlength="20" autocomplete="nickname"><small class="err" data-err="user_name"></small></label>
       <label class="field">電子郵件 *<input type="email" name="email" required autocomplete="email" placeholder="例如：b13705999@ntu.edu.tw"><small class="err" data-err="email"></small></label>
-      <label class="field">電話號碼 *<input type="tel" name="phone_number" required autocomplete="tel" placeholder="例如：0912345678"><small class="hint">登記領回時會以電話比對帳號，請填寫常用號碼</small><small class="err" data-err="phone_number"></small></label>
+      <label class="field">電話號碼 *<input type="tel" name="phone_number" required autocomplete="tel" placeholder="例如：0912345678"><small class="err" data-err="phone_number"></small></label>
       <label class="field">密碼 *<input type="password" name="passwd" required minlength="8" autocomplete="new-password"><small class="hint">至少 8 個字元</small><small class="err" data-err="passwd"></small></label>
       <label class="field">確認密碼 *<input type="password" name="passwd2" required autocomplete="new-password"><small class="err" data-err="passwd2"></small></label>
       <button class="btn primary auth-submit">註冊並登入</button>
@@ -543,21 +518,19 @@ function pageRegister(){
   </div>`;
 }
 bind.register = () => {
-  const f = $('#register-form');
-  f.onsubmit = e => { e.preventDefault();
+  const f = $('#register-form'), btn = f.querySelector('.auth-submit');
+  f.onsubmit = async e => { e.preventDefault();
     const d = Object.fromEntries(new FormData(f)), phone = normPhone(d.phone_number), err = {};
     if(!d.user_name.trim()) err.user_name = '請輸入使用者名稱';
-    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) err.email = '請輸入正確的電子郵件';
-    else if(DB.users.some(u=>u.email.toLowerCase()===d.email.toLowerCase())) err.email = '此電子郵件已被使用';
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email.trim())) err.email = '請輸入正確的電子郵件';
     if(!/^[0-9]+$/.test(phone)) err.phone_number = '電話號碼只能包含數字';
-    else if(DB.users.some(u=>u.phone_number===phone)) err.phone_number = '此電話號碼已被使用';
     if(d.passwd.length < 8) err.passwd = '密碼至少 8 個字元';
     if(d.passwd2 !== d.passwd) err.passwd2 = '兩次輸入的密碼不一致';
     if(!showErrors(f, err)) return;
-    const id = nextId(DB.users.filter(u=>u.role==='member'), 'user_id', 'USER', 4);
-    DB.users.push({user_id:id, user_name:d.user_name.trim(), phone_number:phone, email:d.email.trim(), role:'member', passwd:d.passwd});
-    setLogin(usr(id)); saveDB();
-    location.href = 'member.html#/m/profile';
+    btn.disabled = true;
+    /* email、phone_number 與其他帳號重複時 422，errors 的 key 為重複的欄位 */
+    try { finishLogin(await api('/auth/register', {method:'POST', body:{user_name:d.user_name.trim(), email:d.email.trim(), phone_number:phone, passwd:d.passwd}})); }
+    catch(e2) { btn.disabled = false; handleApiError(e2, f); }
   };
 };
 
@@ -568,52 +541,50 @@ function profileCard(u, extra=''){
     <div style="flex:1;min-width:240px">
       <h2 style="margin-bottom:14px">${esc(u.user_name)}</h2>
       <dl class="kv"><dt>電子郵件</dt><dd>${esc(u.email)}</dd><dt>電話號碼</dt><dd>${esc(u.phone_number)}</dd>
-        ${u.role==='authority' ? `<dt>所屬建築物</dt><dd>${esc(authBld(u.user_id).name)}</dd>` : ''}</dl>
+        ${u.role==='authority' ? `<dt>所屬建築物</dt><dd>${esc(u.building?.name||'—')}</dd>` : ''}</dl>
     </div>
     <div class="profile-actions"><button class="btn" id="edit-profile">編輯資料</button><button class="btn" id="change-pw">修改密碼</button>${u.role==='member'?'<button class="btn danger" id="delete-account">刪除帳號</button>':''}${extra}</div>
   </div>`;
 }
 /* Authority、Admin 的個人資料頁 */
-const pageMyProfile = () => `<div class="page-head"><div><h2>Profile</h2></div></div>${profileCard(usr(meId()))}`;
+const pageMyProfile = async () => { state.user = await api('/me'); return `<div class="page-head"><div><h2>Profile</h2></div></div>${profileCard(state.user)}`; };
 function bindProfile(){
   /* 刪除帳號（DELETE /api/me）：只有 Member 可以，soft delete（users.status = deleted），之後拒絕登入。
      Authority、Admin 不能自行刪除；Authority 帳號由 Admin 停用（API 第 2 節） */
-  $('#delete-account') && ($('#delete-account').onclick = () => { const u = usr(meId());
-    if(u.role!=='member') return handleApiError(new ApiError(403, {message:'只有一般會員可以自行刪除帳號', code:'FORBIDDEN'}));
+  $('#delete-account') && ($('#delete-account').onclick = () => { const u = state.user;
     modal('刪除帳號', `<p>確定要刪除「${esc(u.user_name)}」的帳號嗎？刪除後將無法再登入。追蹤與預約紀錄會保留供保管單位查詢。</p>
-      <label class="field">請輸入「刪除」以確認<input name="confirm" required autocomplete="off"></label>`, fd=>{
+      <label class="field">請輸入「刪除」以確認<input name="confirm" required autocomplete="off"></label>`, async fd=>{
       if(fd.confirm.trim() !== '刪除'){ toast('請輸入「刪除」以確認'); return false; }
-      u.status = 'deleted'; clearLogin(); saveDB(); location.href = 'guest.html#/';
+      await api('/me', {method:'DELETE'});
+      clearToken(); state.redirecting = true; location.href = 'guest.html#/';
       return false;
     }, '刪除帳號');
   });
-  /* 修改密碼（PUT /api/me/password：old_passwd、new_passwd） */
-  $('#change-pw').onclick = () => { const u = usr(meId());
+  /* 修改密碼（PUT /api/me/password：old_passwd、new_passwd；舊密碼錯誤或新舊相同時 422） */
+  $('#change-pw').onclick = () => {
     modal('修改密碼', `<div class="form-grid pw-grid">
       <label class="field">目前密碼<input type="password" name="old_passwd" required autocomplete="current-password"><small class="err" data-err="old_passwd"></small></label>
       <label class="field">新密碼<input type="password" name="new_passwd" required autocomplete="new-password"><small class="hint">至少 8 個字元，且不可與目前密碼相同</small><small class="err" data-err="new_passwd"></small></label>
-      <label class="field">確認新密碼<input type="password" name="new_passwd2" required autocomplete="new-password"><small class="err" data-err="new_passwd2"></small></label></div>`, (fd, f)=>{
+      <label class="field">確認新密碼<input type="password" name="new_passwd2" required autocomplete="new-password"><small class="err" data-err="new_passwd2"></small></label></div>`, async (fd, f)=>{
       const err = {};
-      if(u.passwd && fd.old_passwd !== u.passwd) err.old_passwd = '目前密碼不正確';
       if(fd.new_passwd.length < 8) err.new_passwd = '新密碼至少 8 個字元';
       else if(fd.new_passwd === fd.old_passwd) err.new_passwd = '新密碼不可與目前密碼相同';
       if(fd.new_passwd2 !== fd.new_passwd) err.new_passwd2 = '兩次輸入的新密碼不一致';
       if(!showErrors(f, err)) return false;
-      u.passwd = fd.new_passwd; toast('密碼已更新');
+      await api('/me/password', {method:'PUT', body:{old_passwd:fd.old_passwd, new_passwd:fd.new_passwd}});
+      toast('密碼已更新');
     }, '更新密碼');
   };
   /* 編輯資料（PUT /api/me：user_name、phone_number、email 三者都送）；Authority 名稱為處室，由系統管理員設定，不能自行修改 */
-  $('#edit-profile').onclick = () => { const u = usr(meId()), fixedName = u.role==='authority';
+  $('#edit-profile').onclick = () => { const u = state.user, fixedName = u.role==='authority';
     modal('編輯個人資料', `<div class="form-grid">
-      <label class="field">${fixedName?'處室名稱':'使用者名稱'}<input name="user_name" value="${esc(u.user_name)}" required maxlength="20"${fixedName?' readonly':''}>${fixedName?'<small class="hint">處室名稱由系統管理員設定</small>':''}</label>
+      <label class="field">${fixedName?'處室名稱':'使用者名稱'}<input name="user_name" value="${esc(u.user_name)}" required maxlength="20"${fixedName?' readonly':''}>${fixedName?'<small class="hint">處室名稱由系統管理員設定</small>':''}<small class="err" data-err="user_name"></small></label>
       <label class="field">電話號碼<input name="phone_number" value="${esc(u.phone_number)}" required><small class="err" data-err="phone_number"></small></label>
-      <label class="field">電子郵件<input type="email" name="email" value="${esc(u.email)}" required><small class="err" data-err="email"></small></label></div>`, (fd, f)=>{
-      const phone = normPhone(fd.phone_number), err = {};
-      if(!/^[0-9]+$/.test(phone)) err.phone_number = '電話號碼只能包含數字';
-      else if(DB.users.some(x=>x!==u && x.phone_number===phone)) err.phone_number = '此電話號碼已被使用';
-      if(DB.users.some(x=>x!==u && x.email.toLowerCase()===fd.email.toLowerCase())) err.email = '此電子郵件已被使用';
-      if(!showErrors(f, err)) return false;
-      Object.assign(u, {user_name:fixedName ? u.user_name : fd.user_name.trim(), phone_number:phone, email:fd.email.trim()}); toast('已更新');
+      <label class="field">電子郵件<input type="email" name="email" value="${esc(u.email)}" required><small class="err" data-err="email"></small></label></div>`, async (fd, f)=>{
+      const phone = normPhone(fd.phone_number);
+      if(!showErrors(f, /^[0-9]+$/.test(phone) ? {} : {phone_number:'電話號碼只能包含數字'})) return false;
+      state.user = await api('/me', {method:'PUT', body:{user_name:fixedName ? u.user_name : fd.user_name.trim(), phone_number:phone, email:fd.email.trim()}});
+      toast('已更新');
     }, '儲存');
   };
 }
