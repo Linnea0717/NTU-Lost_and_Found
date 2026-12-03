@@ -77,3 +77,13 @@ mypy     # 型別檢查
 ```
 
 整合測試連本機資料庫，`TEST_DATABASE_URL` 寫在 `.env` 或環境變數，例如 `postgresql://postgres:postgres@localhost:5433/lostfound_test`。只接受本機位址，每次執行會刪除並重建該資料庫。
+
+### 併行預約展示
+
+多個 Member 同時預約同一件物品，只有一人成功（報告 3.4）。先啟動後端，再於另一個終端機執行：
+
+```bash
+python -m backend.scripts.concurrency_demo --buyers 20   # 後端不在 http://localhost:8000 時加 --base-url
+```
+
+腳本連 `.env` 的 `DATABASE_URL`（須與後端相同，只接受本機），建立進行中的場次與上架物品後同時送出預約請求，檢查 DB 中恰好一筆有效交易，結束時刪除建立的場次、物品與交易；Member 帳號 `race-demo-001@ntu.edu.tw` 起保留並重複使用。另以兩條 DB 連線交錯執行預約的 SQL，對照沒有 `FOR UPDATE` 時產生兩筆有效交易。
