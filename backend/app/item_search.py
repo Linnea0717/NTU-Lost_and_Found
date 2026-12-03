@@ -82,6 +82,27 @@ class ItemFilters:
     # 保管單位；公開查詢不提供，Authority 的列表固定為登入者
     authority_id: str | None = None
 
+    # @property：以 filters.has_conditions 取用，不用加括號
+    @property
+    def has_conditions(self) -> bool:
+        """是否帶關鍵字或任一篩選條件（決定是否寫入 MongoDB search 事件）；排序不算。
+
+        新增篩選欄位時一併加入這裡。status=all 已在 item_filters() 轉為空的 statuses；
+        authority_id 不是公開查詢的參數，不算。
+        """
+        return any(
+            (
+                self.q,
+                self.type_ids,
+                self.colors,
+                self.building_ids,
+                self.statuses,
+                self.floor,
+                self.found_from,
+                self.found_to,
+            )
+        )
+
 
 # 多選參數在 query string 中重複出現，例如 ?type_id=TYPE01&type_id=TYPE02；
 # 型別為 list 時必須標註 Query()，否則 FastAPI 會當成 request body。

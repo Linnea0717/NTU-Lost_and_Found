@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import db, scheduler
+from . import db, events, scheduler
 from .config import REPO_ROOT, get_settings
 from .errors import ApiError, FieldErrors, validation_failed
 from .routers import (
@@ -176,6 +176,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     scheduler.shutdown_scheduler()  # 等執行中的排程結束，才關閉連線池
     db.close_pool()
+    events.close_client()
 
 
 def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:

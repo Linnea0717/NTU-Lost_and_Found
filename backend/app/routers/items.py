@@ -2,10 +2,11 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 
-from .. import db, formats
+from .. import db, events, formats
 from ..errors import ApiError
+from ..events import EventContext, event_context
 from ..item_search import ItemFilters, fetch_item, item_filters, search_items
 from ..pagination import PageParams, page_params
 from ..responses import ok, ok_page
@@ -15,11 +16,16 @@ router = APIRouter(tags=["items"])
 
 @router.get("/items")
 def list_items(
+    background: BackgroundTasks,
     filters: ItemFilters = Depends(item_filters),
     params: PageParams = Depends(page_params),
+    ctx: EventContext = Depends(event_context),
 ) -> dict[str, Any]:
     with db.transaction() as cur:
         rows, meta = search_items(cur, filters, params)
+    if filters.has_conditions:
+        # 回應送出後才寫入 MongoDB；result_count 為符合條件的總數（超過 1000 筆時為 1000）
+        background.add_task(events.write_event, events.search_event(ctx, filters, meta["total"]))
     return ok_page([formats.item_summary(r) for r in rows], meta)
 
 

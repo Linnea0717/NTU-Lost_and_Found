@@ -329,6 +329,15 @@ SELECT COUNT(*) FROM (
 
 前端在 `sessionStorage` 產生 12 碼 hex 的 `session_key`，每個 request 以 `X-Session-Key` header 帶上，未登入者的行為也能串成同一個 session。`device` 由後端解析 `User-Agent` 判定。
 
+寫入規則：
+
+- `search` 的觸發條件為 `q`、`type_id`、`color`、`building_id`、`status`、`floor`、`found_from`、`found_to` 任一有值；`sort`、`page`、`page_size` 不算，`status=all` 與空白的值視為未指定。翻頁時每一頁各寫入一筆。
+- `search.payload.filters` 沿用既有資料的格式，不記錄 `status`、`floor`。`keyword` 為去除前後空白後的 `q`。`result_count` 為 `meta.total`，超過 1000 筆時記為 1000。
+- `view_listing` 只在回 `200` 時寫入。`already_reserved` 為此商品在此場次的 `availability` 不是 `available`（在其他場次已被預約時 API 回 `404`，不寫入）。`session_live`、`seconds_to_start` 以事件的 `ts` 計算。
+- 已登入時記錄 `user_id`（不限角色）。`X-Session-Key` 不是 12 碼 hex 時 `session_key` 記為 `null`；大寫轉為小寫。
+- `device`：`User-Agent` 含 `Mobi`、`Android`、`iPhone`、`iPad`、`iPod` 時為 `mobile`（平板也歸為 `mobile`），其餘與沒有 `User-Agent` 時為 `desktop`。
+- 事件在回應送出後才寫入；MongoDB 無法連線時，API 照常回應，錯誤只寫 log。連線、選擇伺服器與讀寫的逾時皆為 2 秒。
+
 ## 5. 失物追蹤與找回紀錄（Member）
 
 | Method | Path | 用途 | Request | 回傳 `data` |
