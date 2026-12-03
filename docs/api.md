@@ -44,6 +44,8 @@
 - 失敗時不帶 `data`；成功時不帶 `message`、`code`。
 - `data` 的結構見第 1 節「回傳資料格式」。以下各節的範例只列出 `data` 的內容，錯誤範例只列 `message` 與 `code`。
 
+下列 `POST` 成功時回 `201`：註冊、建立追蹤、預約、登錄物品、建立場次、上架物品、Admin 建立 Authority、建築物與類別。其他成功的請求（含登記領回、處置、取消預約、確認付款）回 `200`。
+
 常用 HTTP status：`401` 未登入或 token 過期、`403` 無權限（例如非自己的物品）、`404` 不存在、`409` 狀態衝突（搶購失敗、場次已開始不能改）、`422` 參數或欄位驗證失敗、違反 business rule。
 
 ### 共通錯誤碼
@@ -246,7 +248,8 @@ SELECT COUNT(*) FROM (
 - 密碼至少 8 個字元、最多 72 bytes（UTF-8）；`PUT /api/me/password` 的 `old_passwd` 不正確或 `new_passwd` 與舊密碼相同時，回 `422 VALIDATION_FAILED`。
 - Authority 的 `user_name` 為處室名稱，由 Admin 修改（8.1）；Authority 以 `PUT /api/me` 送出與原本不同的 `user_name` 時回 `422 VALIDATION_FAILED`。
 - `PUT /api/me`、`POST /api/auth/register` 的 `email` 或 `phone_number` 與其他帳號重複時，回 `422 VALIDATION_FAILED`，`errors` 的 key 為重複的欄位。
-- `phone_number` 只能是數字（DB CHECK `^[0-9]+$`）。後端先移除 `-` 與空白再驗證，例如 `0912-345-678` 存為 `0912345678`；`ITEM_RECLAIMED.claimant_phone_number` 同一規則。
+- `phone_number` 只能是數字（DB CHECK `^[0-9]+$`），最多 20 位。後端先移除 `-` 與空白再驗證，例如 `0912-345-678` 存為 `0912345678`；`ITEM_RECLAIMED.claimant_phone_number` 同一規則。
+- `user_name` 去除前後空白後為 1～20 字；`email` 須為 `名稱@網域` 的格式且網域含 `.`（例如 `b13705034@ntu.edu.tw`），最多 254 字元。
 - 前端依 `user.role` 切換顯示的功能。
 
 ```json
@@ -437,7 +440,7 @@ SELECT COUNT(*) FROM (
 | POST | `/api/me/sales/{sale_id}/cancel` | 逾期拍賣頁：取消預約（僅 `pending_payment` 可取消） | Member | — | `Sale` |
 
 - `phase` 依請求當下的時間計算：早於 `start_time` 為 `upcoming`，`start_time` 起（含）至 `end_time` 前為 `ongoing`，`end_time` 起（含）為 `ended`。
-- `GET /api/sessions` 依 `ongoing`、`upcoming`、`ended` 的順序排列，同一階段內依 `start_time` 由早到晚，再依 `session_id`。拍賣會列表與保管單位頁帶 `phase=ongoing&phase=upcoming`；不帶 `phase` 時不限階段。`phase` 不是允許的值時回 `422 VALIDATION_FAILED`。
+- `GET /api/sessions` 依 `ongoing`、`upcoming`、`ended` 的順序排列，同一階段內依 `start_time` 由早到晚，再依 `session_id`。拍賣會列表與保管單位頁帶 `phase=ongoing&phase=upcoming`；不帶 `phase` 時不限階段。`phase` 不是允許的值時回 `422 VALIDATION_FAILED`。`authority_id` 去除前後空白後為空字串時視為未指定；不是 Authority 的 `user_id` 時回空列表。
 - `SessionDetail.items` 依 `item_id` 排列。
 - 場次不存在時，`GET /api/sessions/{session_id}` 與商品詳情回 `404 NOT_FOUND`；物品沒有上架在此場次時，商品詳情同樣回 `404 NOT_FOUND`。
 - 商品在其他場次已被預約或售出時，`GET /api/sessions/{session_id}/items/{item_id}` 回 `404 ITEM_RESERVED_ELSEWHERE`。
@@ -613,6 +616,8 @@ SELECT COUNT(*) FROM (
 | GET | `/api/authority/overdue` | 場次管理頁：可加入此場次的逾期物品 | `?list=sellable&session_id=` | `OverdueItem[]`（分頁） |
 | GET | `/api/authority/overdue` | 待處置頁：待處置的物品（`waiting_disposal`） | `?list=disposal` | `DisposalItem[]`（分頁） |
 
+- `list` 必填，只接受 `sellable`、`disposal`，否則回 `422 VALIDATION_FAILED`。
+- `session_id` 只用於 `list=sellable`，`list=disposal` 時忽略。值去除前後空白後為空字串時視為未指定；場次不存在回 `404 NOT_FOUND`，不是自己的場次回 `403 FORBIDDEN`。
 - `?list=sellable` 包含類別不可販售的物品，前端以 `overdue_action` 判斷是否顯示「加入場次」；依 `preserve_deadline` 由近到遠排序，沒有 `preserve_deadline` 的排最後。
 - 帶 `session_id` 時只列出可加入該場次的物品：類別 `overdue_action = sell`、尚未上架在此場次，且 `preserve_deadline` 晚於該場次的 `start_time`。
 - `?list=disposal` 依 `waiting_since` 由早到晚排序。
@@ -633,7 +638,7 @@ SELECT COUNT(*) FROM (
 
 - 場次開始後的修改一律回 `409 SESSION_LOCKED`。
 - 建立或修改場次時，`start_time` 須晚於現在、`end_time` 須晚於 `start_time`，否則回 `422 VALIDATION_FAILED`。
-- `price` 須為 0 以上的整數。
+- `selling_name` 去除前後空白後為 1～100 字。`price` 須為 0～2147483647 的 JSON 整數；字串（`"50"`）或小數（`50.0`）回 `422 VALIDATION_FAILED`。
 - 上架時 `photo_url` 為 `null`，照片以 `photo` endpoint 另外上傳。前端規定照片必傳，上架後接著上傳照片；後端不強制。
 - 場次管理頁的 `SessionDetail.items` 列出此場次所有上架的物品，包含在其他場次已被預約者；物品狀態以 `GET /api/authority/items/{item_id}` 查詢。
 - 修改場次時間時，此場次已上架物品的 `preserve_deadline` 都須晚於新的 `start_time`，否則回 `422 PRESERVE_DEADLINE_PASSED`。
@@ -670,7 +675,7 @@ SELECT COUNT(*) FROM (
 | POST | `/api/authority/sales/{sale_id}/confirm-payment` | 交易管理頁：確認付款，交易轉為 `completed`、物品轉為 `sold` | — | `AuthoritySale` |
 | POST | `/api/authority/sales/{sale_id}/pickup` | 交易管理頁：登記取貨時間 | — | `AuthoritySale` |
 
-- `GET /api/authority/sales` 依 `order_time` 新到舊排列；`status` 的用法同 `GET /api/me/sales`（可多選，`all` 視為不篩選）。`session_id` 的場次不存在時回 `404 NOT_FOUND`，不是自己的場次時回 `403 FORBIDDEN`。
+- `GET /api/authority/sales` 依 `order_time` 新到舊排列；`status` 的用法同 `GET /api/me/sales`（可多選，`all` 視為不篩選）。`session_id` 去除前後空白後為空字串時視為未指定；場次不存在時回 `404 NOT_FOUND`，不是自己的場次時回 `403 FORBIDDEN`。
 - `meta.status_counts` 的格式同 `GET /api/me/sales`，受 `session_id` 篩選影響、不受 `status` 篩選影響。
 - 確認付款只限 `pending_payment` 且未超過 `payment_deadline` 的交易，超過時回 `409 PAYMENT_DEADLINE_PASSED`（第 6 節「交易結束與物品狀態」）；登記取貨只限 `completed` 且尚未登記取貨（`pickup_time` 為 `null`）的交易，否則回 `409 INVALID_SALE_STATUS`。交易不存在回 `404 NOT_FOUND`，不是自己場次的交易回 `403 FORBIDDEN`。
 - 確認付款時交易轉為 `completed`、物品轉為 `sold`，兩者在同一個 transaction 內變更。登記取貨的時間為請求當下，物品狀態不變。
@@ -691,7 +696,7 @@ SELECT COUNT(*) FROM (
 | PUT | `/api/admin/users/{user_id}/status` | 停用或恢復帳號 | `{ "status": "deleted" }` 或 `"active"` | `AdminUser` |
 | PUT | `/api/admin/users/{user_id}/password` | 重設密碼 | `new_passwd` | `null` |
 
-- `GET /api/admin/users` 依 `user_id` 排序；`q` 以部分比對搜尋，不區分大小寫；比對 `phone_number` 時先移除 `q` 中的 `-` 與空白。
+- `GET /api/admin/users` 依 `user_id` 排序；`role`（`member`、`authority`、`admin`）與 `status`（`active`、`deleted`）各為單一值，不是允許的值時回 `422 VALIDATION_FAILED`。`q` 以部分比對搜尋，不區分大小寫，`%`、`_` 以字面比對；比對 `phone_number` 時先移除 `q` 中的 `-` 與空白。
 - 建立 Authority 時，在同一個 transaction 內 INSERT `users`（`role = authority`）與 `authorities`。
 - Authority 的 `user_name` 為處室名稱，不可與其他 Authority（含已停用者）重複，否則回 `422 VALIDATION_FAILED`；與 Member 同名不受限制。
 - `building_id` 不存在時回 `422 VALIDATION_FAILED`。欄位格式都正確時，`user_name`、`email`、`phone_number` 重複與 `building_id` 不存在的錯誤在同一個回應的 `errors` 一次列出。
@@ -716,7 +721,7 @@ SELECT COUNT(*) FROM (
 - `max_preserve_days` 為 `null` 時刪除該類別的 `SELL_RULE` 紀錄，有值時新增或更新。`overdue_action = sell` 時 `max_preserve_days` 必填，否則回 `422 VALIDATION_FAILED`。
 - `max_preserve_days` 不為 `null` 時須大於或等於 `max_claim_days`，否則回 `422 VALIDATION_FAILED`。兩個欄位分屬 `type` 與 `sell_rule`，無法以 CHECK 表達，由後端在同一個 transaction 內驗證。
 - `type.name` 重複時回 `422 VALIDATION_FAILED`。名稱重複與天數規則不符同時發生時，`errors` 一次列出。
-- `max_claim_days`、`max_preserve_days` 為 1～3650 的整數；`overdue_action` 為 `discard`、`sell`、`pending`、`donate`、`return_to_bank`、`send_to_police` 之一。`name`、`department` 去除前後空白後不可為空。
+- `max_claim_days`、`max_preserve_days` 為 1～3650 的整數；`overdue_action` 為 `discard`、`sell`、`pending`、`donate`、`return_to_bank`、`send_to_police` 之一。`name`、`department` 去除前後空白後不可為空；建築物 `name` 最多 100 字、`department` 最多 20 字，類別 `name` 最多 50 字。
 - `POST` 成功回 `201`；`PUT` 的 `building_id`、`type_id` 不存在時回 `404 NOT_FOUND`。
 - 規則修改後，`claim_deadline`、`preserve_deadline` 依新規則計算，之後的排程依新規則處理尚未完成的物品；已是 `reclaimed`、`sold`、`disposed` 的物品不受影響，已轉出 `claiming` 的物品不會因期限延長而回到 `claiming`。
 - 修改規則時不檢查該類別已在逾期流程中的物品，修改一律生效，影響如下：
@@ -725,8 +730,6 @@ SELECT COUNT(*) FROM (
   - `overdue_action` 由 `sell` 改為其他值：已上架的物品留在場次中，仍可預約與購買；之後不能再上架此類別的物品。
 
 ### 8.3 跨單位查詢
-
-（可做可不做）
 
 | Method | Path | 用途 | Request | 回傳 `data` |
 | --- | --- | --- | --- | --- |
@@ -760,6 +763,7 @@ SELECT COUNT(*) FROM (
 | --- | --- | --- | --- | --- |
 | GET | `/api/admin/logs` | 管理總覽頁：物品狀態變更、交易、領回、追蹤與通知的紀錄 | `?type=item\|sale\|reclaim\|track`（不帶為全部） | `LogEntry[]`（分頁，`meta.type_counts`） |
 
+- `type` 為單一值，不是允許的值時回 `422 VALIDATION_FAILED`。
 - 各來源以 `UNION ALL` 合併，依 `time` 新到舊排序；分頁規則同第 0 節，最多前 1000 筆。
 - `meta.type_counts` 為各 `type` 的筆數，例如 `{ "item": 1000, "sale": 12, "reclaim": 1000, "track": 1000 }`，不受 `type` 篩選影響，各項上限 1000。
 - `LogEntry` 的欄位與各事件的來源見第 1 節「系統紀錄」。
