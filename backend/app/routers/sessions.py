@@ -2,12 +2,13 @@
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from psycopg.rows import DictRow
 
-from .. import db, formats
+from .. import db, events, formats
 from ..auth import optional_user, require_role
 from ..errors import ApiError
+from ..events import EventContext, event_context
 from ..item_search import strip_or_none
 from ..pagination import PageParams, page_params
 from ..responses import ok, ok_page
@@ -50,7 +51,11 @@ def get_session(session_id: str) -> dict[str, Any]:
 
 @router.get("/{session_id}/items/{item_id}")
 def get_selling_item(
-    session_id: str, item_id: str, user: DictRow | None = Depends(optional_user)
+    session_id: str,
+    item_id: str,
+    background: BackgroundTasks,
+    user: DictRow | None = Depends(optional_user),
+    ctx: EventContext = Depends(event_context),
 ) -> dict[str, Any]:
     with db.transaction() as cur:
         item = fetch_selling_item(cur, session_id, item_id)
@@ -66,6 +71,8 @@ def get_selling_item(
             if user is not None and user["role"] == "member"
             else None
         )
+    # 回應送出後才寫入 MongoDB；找不到商品（404）時不記錄
+    background.add_task(events.write_event, events.view_listing_event(ctx, item, session))
     return ok(formats.selling_item_detail(item, session, my_sale))
 
 

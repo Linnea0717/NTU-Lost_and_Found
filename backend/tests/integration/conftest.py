@@ -75,6 +75,8 @@ def client() -> Iterator[TestClient]:
         mp.setenv("SCHEDULER_ENABLED", "false")
         mp.setenv("JWT_SECRET", "integration-test-secret-at-least-32-bytes")
         mp.setenv("CLAIM_CODE_SECRET", "integration-test-claim-code-secret-32b")
+        # 不寫入 .env 的 MongoDB（正式資料）；行為紀錄的測試另以假的 collection 擷取（test_events.py）
+        mp.setenv("MONGODB_URI", "")
         get_settings.cache_clear()  # 讓設定重新讀取
         with TestClient(create_app()) as test_client:
             yield test_client

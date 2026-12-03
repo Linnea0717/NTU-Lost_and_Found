@@ -92,7 +92,13 @@ def create_session(
     return data
 
 
-def insert_session(test_db: psycopg.Connection[Any], created: Created, start: str, end: str) -> str:
+def insert_session(
+    test_db: psycopg.Connection[Any],
+    created: Created,
+    start: str,
+    end: str,
+    authority_id: str = OWNER_ID,
+) -> str:
     """直接寫入 DB 的場次（API 只能建立未開始的場次），start、end 為相對 now() 的 interval。"""
     session_id = next(DIRECT_SESSION_IDS)
     test_db.execute(
@@ -100,7 +106,7 @@ def insert_session(test_db: psycopg.Connection[Any], created: Created, start: st
         INSERT INTO selling_session (session_id, authority_id, start_time, end_time)
         VALUES (%s, %s, now() + %s::interval, now() + %s::interval)
         """,
-        (session_id, OWNER_ID, start, end),
+        (session_id, authority_id, start, end),
     )
     created.sessions.append(session_id)
     return session_id
