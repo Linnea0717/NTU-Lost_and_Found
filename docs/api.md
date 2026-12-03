@@ -732,9 +732,14 @@ SELECT COUNT(*) FROM (
 | --- | --- | --- | --- | --- |
 | GET | `/api/admin/items` | 異常處理頁：查詢所有單位的物品 | 篩選參數同 `GET /api/items`，另加 `authority_id`（可多選） | `ItemSummary[]`（分頁） |
 | GET | `/api/admin/items/{item_id}` | 物品詳情：含狀態歷程、領回紀錄、上架紀錄 | — | `AuthorityItemDetail` |
-| GET | `/api/admin/sales` | 查詢所有單位的交易 | `?session_id=`、`?status=`、`?authority_id=`、`?buyer_user_id=` 可篩 | `AuthoritySale[]`（分頁） |
+| GET | `/api/admin/sales` | 查詢所有單位的交易 | `?session_id=`、`?status=`、`?authority_id=`、`?buyer_user_id=` 可篩 | `AuthoritySale[]`（分頁，`meta.status_counts`） |
 
 8.3 只提供查詢；物品與交易的狀態變更仍由負責的 Authority 操作。
+
+- `GET /api/admin/items` 不帶 `authority_id` 時含所有單位。`authority_id` 重複出現時符合任一單位即可，例如 `?authority_id=USER0001&authority_id=USER0049`；值去除前後空白後為空字串時視為未指定。
+- `GET /api/admin/items/{item_id}` 不限保管單位，物品不存在時回 `404 NOT_FOUND`。
+- `GET /api/admin/sales` 依 `order_time` 新到舊排列。交易所屬的單位為場次的 `authority_id`（同 7.4）；`authority_id` 與 `status` 可多選，各條件之間為 AND；`session_id`、`authority_id`、`buyer_user_id` 的值為空字串時視為未指定，`status` 的規則同 7.4。指定的場次或使用者不存在時回空列表，不回 404。
+- `meta.status_counts` 的格式同 `GET /api/me/sales`，受 `session_id`、`authority_id`、`buyer_user_id` 篩選影響、不受 `status` 篩選影響。
 
 ### 8.4 排程手動觸發
 

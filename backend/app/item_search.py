@@ -1,4 +1,5 @@
-"""遺失物列表的篩選與查詢：公開的 GET /api/items 與 Authority 的 GET /api/authority/items 共用。
+"""遺失物列表的篩選與查詢：公開的 GET /api/items、Authority 的 GET /api/authority/items
+與 Admin 的 GET /api/admin/items 共用。
 
     filters: ItemFilters = Depends(item_filters)      # endpoint 從 query string 取得篩選條件
     rows, meta = search_items(cur, filters, params)   # rows 交給 formats.item_summary()
@@ -6,11 +7,11 @@
 SUMMARY_COLUMNS 的欄位對應 api.md 的 ItemSummary，formats.item_summary() 依此轉換。
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import Query
+from fastapi import Depends, Query
 from psycopg import Cursor, sql
 from psycopg.rows import DictRow
 
@@ -79,8 +80,9 @@ class ItemFilters:
     found_from: date | None = None  # 臺北時間的日期，含當天
     found_to: date | None = None  # 臺北時間的日期，含當天
     sort: ItemSort = "record_time_desc"
-    # 保管單位；公開查詢不提供，Authority 的列表固定為登入者
-    authority_id: str | None = None
+    # 保管單位（多選）；公開查詢不提供，Authority 的列表固定為登入者，Admin 的列表可任選。
+    # 空的 tuple 代表不限單位，Authority 的 endpoint 必須自行填入登入者
+    authority_ids: tuple[str, ...] = ()
 
     # @property：以 filters.has_conditions 取用，不用加括號
     @property
@@ -88,7 +90,7 @@ class ItemFilters:
         """是否帶關鍵字或任一篩選條件（決定是否寫入 MongoDB search 事件）；排序不算。
 
         新增篩選欄位時一併加入這裡。status=all 已在 item_filters() 轉為空的 statuses；
-        authority_id 不是公開查詢的參數，不算。
+        authority_ids 不是公開查詢的參數，不算。
         """
         return any(
             (
@@ -138,6 +140,14 @@ def item_filters(
     )
 
 
+def admin_item_filters(
+    filters: ItemFilters = Depends(item_filters), authority_id: MultiValue = []
+) -> ItemFilters:
+    """GET /api/admin/items 的依賴：公開的篩選條件另加可多選的 ?authority_id=。"""
+    # dataclasses.replace：複製一份 filters 並只改 authority_ids（ItemFilters 建立後不能修改）
+    return replace(filters, authority_ids=non_blank(authority_id))
+
+
 def strip_or_none(value: str | None) -> str | None:
     """去除前後空白；結果為空字串時回傳 None（視為未指定）。"""
     if value is None or not value.strip():
@@ -178,9 +188,9 @@ def where_clause(filters: ItemFilters) -> tuple[sql.Composable, list[Any]]:
         pattern = f"%{escape_like(filters.q)}%"
         args += [pattern, pattern, pattern, pattern]  # 四個 %s 都是同一個比對字串
 
-    if filters.authority_id is not None:
-        conditions.append(sql.SQL("i.authority_id = %s"))
-        args.append(filters.authority_id)
+    if filters.authority_ids:
+        conditions.append(sql.SQL("i.authority_id = ANY(%s)"))
+        args.append(list(filters.authority_ids))
 
     if filters.type_ids:
         conditions.append(sql.SQL("i.type_id = ANY(%s)"))

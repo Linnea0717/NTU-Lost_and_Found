@@ -88,8 +88,8 @@ def list_items(
     user: DictRow = Depends(require_authority),
 ) -> dict[str, Any]:
     """篩選參數同 GET /api/items，另外限定保管單位為登入者。"""
-    # dataclasses.replace：複製一份 filters 並只改 authority_id（ItemFilters 建立後不能修改）
-    own = dataclasses.replace(filters, authority_id=user["user_id"])
+    # dataclasses.replace：複製一份 filters 並只改 authority_ids（ItemFilters 建立後不能修改）
+    own = dataclasses.replace(filters, authority_ids=(user["user_id"],))
     with db.transaction() as cur:
         rows, meta = search_items(cur, own, params)
     return ok_page([formats.item_summary(r) for r in rows], meta)

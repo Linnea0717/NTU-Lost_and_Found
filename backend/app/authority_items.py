@@ -1,6 +1,7 @@
 """Authority 物品管理（api.md 7.1）的查詢：詳情、保管單位檢查、欄位參照的驗證。
 
-endpoint 在 routers/authority_items.py；狀態變更經過 item_status.change_status()。
+endpoint 在 routers/authority_items.py；Admin 的跨單位查詢（8.3）也以 fetch_detail_row()、
+build_detail() 回傳 AuthorityItemDetail。狀態變更經過 item_status.change_status()。
 """
 
 from psycopg import Cursor, sql
@@ -13,10 +14,16 @@ from .item_search import ITEM_FROM, SUMMARY_COLUMNS
 from .item_status import PRESERVE_DEADLINE
 
 
-def check_owner(item: DictRow | None, user: DictRow) -> DictRow:
-    """物品不存在回 404；不是登入者保管的物品回 403（同建築物的 Authority 也一樣）。"""
+def require_item(item: DictRow | None) -> DictRow:
+    """物品不存在回 404。"""
     if item is None:
         raise ApiError(404, "NOT_FOUND", "找不到此物品")
+    return item
+
+
+def check_owner(item: DictRow | None, user: DictRow) -> DictRow:
+    """物品不存在回 404；不是登入者保管的物品回 403（同建築物的 Authority 也一樣）。"""
+    item = require_item(item)
     if item["authority_id"] != user["user_id"]:
         raise ApiError(403, "FORBIDDEN", "沒有權限")
     return item
