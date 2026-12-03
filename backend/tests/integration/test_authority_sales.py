@@ -256,6 +256,11 @@ def test_list_own_sales_by_session_and_status(
     theirs = list_sales(client, neighbor, page_size=100).json()
     assert not {s["sale_id"] for s in theirs["data"]} & set(ids)
 
+    # session_id 為空白時視為未指定（同 GET /api/authority/overdue）
+    blank = list_sales(client, owner, session_id=" ", page_size=100)
+    assert blank.status_code == 200, blank.json()
+    assert blank.json()["meta"] == everything["meta"]
+
 
 def test_list_sales_rejects_other_session_and_bad_params(
     client: TestClient,
