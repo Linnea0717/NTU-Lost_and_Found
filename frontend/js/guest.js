@@ -406,7 +406,7 @@ async function pageSession(id){
       : ph==='upcoming' ? `<b>${timeLeft(s.start_time)}</b> 後開賣，開賣前僅能瀏覽商品`
       : '本場次已結束'}</div></div></div>
   ${ph==='ended'?`<div class="notice" style="margin-bottom:16px">已成立的預約仍可在付款期限內完成交易。</div>`:''}
-  ${state.role==='guest' && ph==='ongoing'?`<div class="notice" style="margin-bottom:16px"><a href="#/login">登入 Member 帳號</a>後才能預約購買。</div>`:''}
+  ${state.role==='guest' && ph==='ongoing'?`<div class="login-banner"><span class="login-banner-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span><div class="login-banner-text"><b>想帶走喜歡的物品嗎？</b><span>登入 Member 帳號即可預約購買，預約後 7 天內至保管單位付款取貨。</span></div><div class="login-banner-act"><a class="btn" href="#/register">註冊</a><a class="btn primary" href="#/login">登入預約</a></div></div>`:''}
   <div class="deals">${s.items.map(x=>{
     const {canBuy, label, taken} = listingState(x, ph);
     return `<div class="deal ${taken?'deal--taken':''}">

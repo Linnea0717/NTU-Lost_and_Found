@@ -204,10 +204,14 @@ bind['a/sales'] = () => {
 /* 場次狀態標籤：進行中用實心綠色標籤（後台不加動畫） */
 const phaseTag = ph => `<span class="tag ${ph==='ongoing'?'tag-live':ph==='ended'?'dim':''}">${PHASE[ph]}</span>`;
 async function aSessions(q){
-  const [{data:sessions}, {data:overdue, meta}] = await Promise.all([
+  const [{data:sessions}, all] = await Promise.all([
     api('/authority/sessions', {query:{page_size:100}}),
-    api('/authority/overdue', {query:{list:'sellable', page:q.page, page_size:PAGE_SIZE}}),
+    fetchOverdueAll(),
   ]);
+  /* 類別不可販售（overdue_action ≠ sell）的物品改在「逾期待處理」頁處理，這裡只列可上架的；
+     API 沒有依類別篩選的參數，因此取回全部後在前端分頁 */
+  const sell = all.filter(i=>i.overdue_action==='sell' && !isExpired(i)), page = Math.max(1, Number(q.page)||1);
+  const overdue = sell.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE), meta = {page, page_size:PAGE_SIZE, total:sell.length};
   PAGE.sessions = sessions; PAGE.overdue = overdue;
   return `
   <div class="page-head"><div><h2>拍賣會清單</h2><p>只能管理本帳號建立的場次。場次開始後刊登資訊將鎖定。</p></div><button class="btn primary" id="new-session">＋ 建立場次</button></div>
@@ -217,9 +221,9 @@ async function aSessions(q){
       <td>${phaseTag(s.phase)}</td><td>${s.item_count}</td><td>${s.sold_count}</td>
       <td><a class="btn sm" href="#/a/session/${s.session_id}">${s.phase==='upcoming'?'管理':'查看'}</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">尚未建立場次</td></tr>'}</tbody>
   </table></div>
-  <h3 class="sec-title">逾期物品（${meta.total}）</h3>
-  <p class="muted small" style="margin:-4px 0 12px">已超過招領期限、等待上架販售；同一件物品可以同時安排在多個場次，超過最長保存期限仍未售出將轉為待丟棄。</p>
-  <div class="od-grid">${overdue.map(i=>overdueCard(i)).join('') || '<div class="empty">目前沒有逾期物品</div>'}</div>
+  <h3 class="sec-title">販售物品（${meta.total}）</h3>
+  <p class="muted small" style="margin:-4px 0 12px">已超過招領期限、類別可販售的物品；同一件物品可以同時安排在多個場次，超過最長保存期限仍未售出將轉為待丟棄。</p>
+  <div class="od-grid">${overdue.map(i=>overdueCard(i)).join('') || '<div class="empty">目前沒有販售物品</div>'}</div>
   ${pager(meta, '#/a/sessions', q)}`;
 }
 bind['a/sessions'] = () => {
@@ -316,6 +320,20 @@ bind['a/session'] = () => {
   document.querySelectorAll('[data-list]').forEach(b=>b.onclick=()=>listModal(PAGE.overdue.find(i=>i.item_id===b.dataset.list), id));
 };
 
+/* 已超過保存期限、仍是 overdue_pending 的物品：排程 overdue_items（每日 00:00）會轉為 waiting_disposal，
+   前端先把它們移到「待丟棄」頁，不再出現在販售物品與逾期待處理 */
+const isExpired = i => i.current_status==='overdue_pending' && i.preserve_deadline && D(i.preserve_deadline) <= Date.now();
+/* 取回所有逾期物品（GET /api/authority/overdue?list=sellable，每頁上限 100，最多 1000 筆） */
+async function fetchOverdueAll(){
+  const out = [];
+  for(let page=1; page<=PAGE_CAP/100; page++){
+    const {data, meta} = await api('/authority/overdue', {query:{list:'sellable', page, page_size:100}});
+    out.push(...data);
+    if(out.length >= Math.min(meta.total, PAGE_CAP) || !data.length) break;
+  }
+  return out;
+}
+
 /* 逾期物品卡片（拍賣會頁、場次管理頁共用）；i 為 OverdueItem（含 overdue_action、preserve_deadline、active_sessions） */
 function overdueCard(i){
   const lim = i.preserve_deadline, left = lim ? Math.ceil((D(lim)-Date.now())/DAY) : null, ss = i.active_sessions||[], sellable = i.overdue_action==='sell';
@@ -358,17 +376,51 @@ function listModal(it, sid){
     processPhoto(file).then(b=>{ photo = b; $('#photo-prev').innerHTML = `<img src="${URL.createObjectURL(b)}" alt="">`; }).catch(err=>{ e.target.value=''; toast(err.message); }).finally(()=>busy=false); };
 }
 
+/* 逾期待處理：類別處理方式不是販售（目前只有 pending「待定」）、仍在保存期限內的 overdue_pending 物品。
+   資料同拍賣會頁（GET /api/authority/overdue?list=sellable），API 沒有依類別篩選的參數，因此取回全部後在前端篩選與分頁。
+   後端只允許 sell 類別上架、只允許 claiming 登記領回，這些物品沒有可執行的操作；
+   超過保存期限後由排程（每日 00:00）轉為待丟棄 */
+async function aPending(q){
+  const all = await fetchOverdueAll();
+  const list = all.filter(i=>i.current_status==='overdue_pending' && i.overdue_action!=='sell' && !isExpired(i));
+  const page = Math.max(1, Number(q.page)||1), rows = list.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
+  const meta = {page, page_size:PAGE_SIZE, total:list.length};
+  const soon = list.filter(i=>i.preserve_deadline && D(i.preserve_deadline)-Date.now() <= 14*DAY).length;
+  const leftCell = i => { if(!i.preserve_deadline) return '<span class="muted">—</span>';
+    const left = Math.ceil((D(i.preserve_deadline)-Date.now())/DAY);
+    return left<=14 ? `<b style="color:${left<=3?'var(--danger)':'#A8670C'}">${left} 天</b>` : `${left} 天`; };
+  return `
+  <div class="page-head"><div><h2>逾期待處理物品</h2><p>已超過招領期限、類別處理方式為「待定」的物品（例如「其他」類）。這類物品不能上架販售，超過保存期限後系統會在當天 00:00 轉入「待丟棄」。</p></div>
+    <div class="row"><a class="btn" href="#/a/discard">前往待丟棄</a></div></div>
+  ${soon ? `<p class="muted small" style="margin:-4px 0 12px">有 <b>${soon}</b> 件物品將在 14 天內到達保存期限。</p>` : ''}
+  <div class="table-wrap"><table>
+    <thead><tr><th>編號</th><th>名稱</th><th>類別</th><th>處理方式</th><th>登記時間</th><th>逾期日</th><th>保存期限</th><th>剩餘</th><th></th></tr></thead>
+    <tbody>${rows.map(i=>`<tr><td>${i.item_id}</td><td><a href="#/a/item/${i.item_id}">${esc(i.name)}</a></td><td>${esc(i.type.name)}</td>
+      <td>${OVERDUE[i.overdue_action]||esc(i.overdue_action)}</td><td>${fmtD(i.record_time)}</td><td>${fmtD(i.claim_deadline)}</td>
+      <td>${i.preserve_deadline ? fmtD(i.preserve_deadline) : '—'}</td><td>${leftCell(i)}</td>
+      <td><div class="pend-acts"><a class="btn sm" href="#/a/item/${i.item_id}">查看</a></div></td></tr>`).join('') || '<tr><td colspan="9" class="muted">沒有逾期待處理物品</td></tr>'}</tbody>
+  </table></div>${pager(meta, '#/a/pending', q)}`;
+}
+
 /* 待丟棄（GET /api/authority/overdue?list=disposal → DisposalItem，依 waiting_since 由早到晚）；確認已丟棄：POST /api/authority/items/{id}/dispose */
 async function aDiscard(q){
-  const {data:list, meta} = await api('/authority/overdue', {query:{list:'disposal', page:q.page, page_size:PAGE_SIZE}});
+  const page = Math.max(1, Number(q.page)||1);
+  const [{data:list, meta}, expired] = await Promise.all([
+    api('/authority/overdue', {query:{list:'disposal', page:q.page, page_size:PAGE_SIZE}}),
+    page===1 ? fetchOverdueAll().then(a=>a.filter(isExpired)) : [],
+  ]);
   PAGE.discard = list;
+  /* 已超過保存期限、系統尚未轉為待丟棄的物品排在最前面；後端只接受 waiting_disposal 登記處置，所以先不提供按鈕 */
+  const expRows = expired.map(i=>`<tr class="row-exp"><td>${i.item_id}</td><td><a href="#/a/item/${i.item_id}">${esc(i.name)}</a></td><td>${esc(i.type.name)}</td>
+      <td>超過保存期限</td><td>${fmtD(i.record_time)}</td><td>${fmtD(i.preserve_deadline)}<div class="muted small">保存期限</div></td>
+      <td><span class="muted small">每日 00:00 系統轉入後<br>即可確認丟棄</span></td></tr>`).join('');
   return `
   <div class="page-head"><div><h2>待丟棄物品清單</h2><p>實際丟棄後請按「確認已丟棄」，讓系統紀錄與現場一致。</p></div></div>
   <div class="table-wrap"><table>
     <thead><tr><th>編號</th><th>名稱</th><th>類別</th><th>逾期處理</th><th>登記時間</th><th>進入待丟棄</th><th></th></tr></thead>
-    <tbody>${list.map(i=>`<tr><td>${i.item_id}</td><td><a href="#/a/item/${i.item_id}">${esc(i.name)}</a></td><td>${esc(i.type.name)}</td>
+    <tbody>${expRows}${list.map(i=>`<tr><td>${i.item_id}</td><td><a href="#/a/item/${i.item_id}">${esc(i.name)}</a></td><td>${esc(i.type.name)}</td>
       <td>${i.overdue_action==='sell'?'超過保存期限':'類別規定'+(OVERDUE[i.overdue_action]||'丟棄')}</td><td>${fmtD(i.record_time)}</td><td>${fmt(i.waiting_since)}</td>
-      <td><button class="btn sm primary" data-discard="${i.item_id}">確認已丟棄</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">沒有待丟棄物品</td></tr>'}</tbody>
+      <td><button class="btn sm primary" data-discard="${i.item_id}">確認已丟棄</button></td></tr>`).join('') || (expRows ? '' : '<tr><td colspan="7" class="muted">沒有待丟棄物品</td></tr>')}</tbody>
   </table></div>${pager(meta, '#/a/discard', q)}`;
 }
 bind['a/discard'] = () => document.querySelectorAll('[data-discard]').forEach(b=>b.onclick=()=>{ const it = PAGE.discard.find(i=>i.item_id===b.dataset.discard);
