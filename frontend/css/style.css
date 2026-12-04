@@ -757,3 +757,15 @@ tr.sess-row-live td:first-child b{color:#3F5E2A}
 /* 訂單卡片的商品照片 */
 .ord-photo{display:flex;align-items:center;justify-content:center;aspect-ratio:1;overflow:hidden;border-radius:12px}
 .ord-photo img{width:100%;height:100%;object-fit:cover}
+
+/* 拍賣場次頁：訪客登入提示 */
+.login-banner{display:flex;align-items:center;gap:16px;margin-bottom:20px;padding:16px 20px;border-radius:16px;
+  background:linear-gradient(120deg,#FFF6E3 0%,#F4F8EC 100%);border:1px solid #EFDDB4;box-shadow:0 4px 14px rgba(63,74,54,.06)}
+.login-banner-ico{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#6B4A12}
+.login-banner-text{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.login-banner-text b{font-size:16px}
+.login-banner-text span{font-size:13.5px;color:var(--muted)}
+.login-banner-act{display:flex;gap:8px;flex:none}
+.login-banner-act .btn{border-radius:999px;padding:8px 18px}
+@media (max-width:640px){.login-banner{flex-wrap:wrap}.login-banner-act{width:100%}.login-banner-act .btn{flex:1;justify-content:center}}
+.pend-acts{display:flex;gap:8px;margin-top:2px}

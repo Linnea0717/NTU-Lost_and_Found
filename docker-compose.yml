@@ -18,5 +18,18 @@ services:
       retries: 30
       start_period: 300s  # 首次啟動要匯入資料，這段期間檢查失敗不計入 retries
 
+  # 網站（後端 API ＋ 前端），讀 .env；資料庫改連 compose 內的 postgres 服務
+  web:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/lostfound
+    ports:
+      - "8001:8000"   # 主機的 8000 常被其他專案占用，改用 http://localhost:8001
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
