@@ -136,7 +136,7 @@
 
 + 系統中的官方機構以管理帳號表示，每個 Authority 帳號只能隸屬於一個建築物，但同一建築物可以有多個 Authority 帳號，例如總圖書館一樓服務台與行政處可以分別擁有獨立帳號。
 
-+ 每個物品類別皆設定認領期限及逾期處理方式。當物品超過認領期限且尚未被領回時，系統會根據所屬類別的規則，將物品安排進入販售或丟棄流程。對於可販售的類別，另設定最長保存期間，以決定物品最長可以保留的時間。
++ 每個物品類別皆設定認領期限及逾期處理方式。當物品超過認領期限且尚未被領回時，系統會根據所屬類別的規則，將物品安排進入販售或丟棄流程。對於可販售的類別，另設定保存天數：認領期限結束後，物品最多再保留這段期間以安排販售，之後才進入丟棄流程。
 
 
 + 系統會記錄每件物品的目前狀態及歷次狀態變更，涵蓋招領、認領、逾期處理、販售及丟棄等階段，以便官方機構追蹤物品的處理進度。各項物品狀態及其意義將於系統設計章節中詳細說明。
@@ -317,7 +317,7 @@
 
 `Building` 用來儲存建築物的 ID、名稱及所屬學院或類別（`department`，例如「工學院」「宿舍」「其他」），其中 `BD000`「其他」代表校外或未列在建築物清單中的地點，並以 `building_id` 作為主鍵。
 
-`Type` 用來儲存物品類型及其處理規則，包括類型名稱、最長招領期限及逾期處理方式，並以 `type_id` 作為主鍵。`Sell_rule` 則用來記錄各物品類型適用的販售及棄置規則，其中 `type_id` 同時作為主鍵及外鍵，參考 `Type` 的主鍵。`overdue_action` 的可能值為 `sell`（販售）、`pending`（由管理員逐件決定販售或處分，用於「其他」類）、`discard`（丟棄）、`donate`（捐贈）、`return_to_bank`（交還發卡銀行）及 `send_to_police`（送交警察機關）；`sell` 與 `pending` 類別逾期後進入 `overdue_pending`，其餘進入 `waiting_disposal`。認領期限從物品登記日的隔天開始計算 `max_claim_days` 天，到期時間為期滿隔日的 00:00，例如 11 月 24 日登記、認領期限 30 天的物品，於 12 月 25 日 00:00 逾期。系統於每日 00:00 統一將當日逾期的物品轉為逾期狀態，保管單位每天上班時看到的是一份固定的逾期清單，不會在上班時間陸續冒出新的逾期物品。目前，`Sell_rule` 僅包含 `max_preserve_days`，用來記錄物品自開始由保管單位保管起的最長存放天數。為避免物品因未能順利售出而長期存放，造成保管單位的管理負擔，當物品的存放時間超過此期限時，系統將把此物品的狀態改為待處分（`waiting_disposal`）。
+`Type` 用來儲存物品類型及其處理規則，包括類型名稱、最長招領期限及逾期處理方式，並以 `type_id` 作為主鍵。`Sell_rule` 則用來記錄各物品類型適用的販售及棄置規則，其中 `type_id` 同時作為主鍵及外鍵，參考 `Type` 的主鍵。`overdue_action` 的可能值為 `sell`（販售）、`pending`（由管理員逐件決定販售或處分，用於「其他」類）、`discard`（丟棄）、`donate`（捐贈）、`return_to_bank`（交還發卡銀行）及 `send_to_police`（送交警察機關）；`sell` 與 `pending` 類別逾期後進入 `overdue_pending`，其餘進入 `waiting_disposal`。認領期限從物品登記日的隔天開始計算 `max_claim_days` 天，到期時間為期滿隔日的 00:00，例如 11 月 24 日登記、認領期限 30 天的物品，於 12 月 25 日 00:00 逾期。系統於每日 00:00 統一將當日逾期的物品轉為逾期狀態，保管單位每天上班時看到的是一份固定的逾期清單，不會在上班時間陸續冒出新的逾期物品。目前，`Sell_rule` 僅包含 `max_preserve_days`，代表認領期限結束後，物品還可以保留、安排販售的天數，保存期限即為認領期限再加上 `max_preserve_days` 天，例如認領期限 180 天、保存 60 天的衣物，約在登記後 240 天到期。為避免物品因未能順利售出而長期存放，造成保管單位的管理負擔，保存期限到期時仍未售出、也沒有有效交易的物品，系統將把此物品的狀態改為待處分（`waiting_disposal`）。`pending` 類別的物品則由管理員在保存期限前逐件決定安排販售，或直接改為待處分。
 
 `Item` 是失物招領管理的核心關聯，用來記錄物品名稱、類型、描述、拾獲時間、登記時間、拾獲建築物、樓層、位置描述、負責保管的 Authority，以及目前狀態，並以 `item_id` 作為主鍵。其中 `type_id` 參考 `Type` 的主鍵，`found_building_id` 參考 `Building` 的主鍵，而 `authority_id` 參考 `Authorities` 的主鍵。
 
@@ -418,7 +418,7 @@
   dictionary-table(
     (
       [`type_id`], [物品類型 ID], [`CHAR(6)`], [PK, FK: `TYPE(type_id)`], [NOT NULL], [],
-      [`max_preserve_days`], [最長存放天數], [`INT`], [], [NOT NULL], [],
+      [`max_preserve_days`], [認領期限後的保存天數], [`INT`], [], [NOT NULL], [],
     ),
     references: (
       [`type_id`: `TYPE(type_id)`], [CASCADE], [CASCADE],
@@ -685,7 +685,7 @@
 
 若關聯滿足 2NF，且沒有任何非鍵屬性遞移相依（transitively dependent）於候選鍵，也就是不存在 $X -> Y -> A$，其中 $Y$ 不是超鍵（superkey）而 $A$ 為非鍵屬性，則滿足 3NF。
 
-在 `ITEM` 中，招領期限與逾期處理方式取決於物品種類，因此 `max_claim_days`、`overdue_action` 存放在 `TYPE`，最長存放天數 `max_preserve_days` 存放在 `SELL_RULE`，`ITEM` 只保留 `type_id`。若將這些規則直接存入 `ITEM`，就會形成 $"item_id" -> "type_id" -> "max_claim_days"$，同一種類的每件物品都重複記錄相同的規則，修改規則時也必須逐筆更新。
+在 `ITEM` 中，招領期限與逾期處理方式取決於物品種類，因此 `max_claim_days`、`overdue_action` 存放在 `TYPE`，保存天數 `max_preserve_days` 存放在 `SELL_RULE`，`ITEM` 只保留 `type_id`。若將這些規則直接存入 `ITEM`，就會形成 $"item_id" -> "type_id" -> "max_claim_days"$，同一種類的每件物品都重複記錄相同的規則，修改規則時也必須逐筆更新。
 
 同理，建築物的名稱存放在 `BUILDING`，`ITEM` 只以 `found_building_id` 參考。此處需要特別說明的是：`ITEM.found_building_id` 記錄的是物品的拾獲地點，與保管單位所在的建築物 `AUTHORITIES.building_id` 語意不同，因此不構成 $"item_id" -> "authority_id" -> "building_id"$ 的遞移相依。
 

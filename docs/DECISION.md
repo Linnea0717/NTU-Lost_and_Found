@@ -69,3 +69,52 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 - `Schema.md` 的物品生命週期、狀態轉換圖及保存期限公式。
 - `LostAndFound_report/main.typ` 中的逾期規則、保存期限公式與流程圖。
 - 對應的單元測試與整合測試，涵蓋新期限公式與邊界、`pending` 的兩種選擇、販售場次及有效交易。
+
+## DB 端已同步的部分（2026-12-05）
+
+- **schema 不變**：`max_preserve_days` 欄位不動，只改定義；`Schema.md`、報告已改成「保存期限 = 認領期限 + `max_preserve_days` 天」。
+- **seed 資料**（`data/db_csv/`、`data/user_events.jsonl`）已依本決策重新產生：
+  - `sell` 類：`overdue_pending` 留到保存期限，由 00:00 排程轉 `waiting_disposal`，之後 1～14 天處分。
+  - `pending` 類：逾期後 1～30 天由管理員決定不販售、轉 `waiting_disposal`，都在保存期限前。
+  - 上架物品的保存期限都晚於上架時間。`ITEM1900447`（米白色 NTU 棒球帽）的保存期限是 2026/10/8，早於 11/1～11/5 的上架時間，已從 `SESSION49001` 移除，改為 10/8 轉 `waiting_disposal`。
+  - `ITEM2302210`（衣物，粉紅小毯子）的類別登錯：原本是 TYPE23 其他，改為 TYPE19 衣物，ID 改為 `ITEM1900607`。上架照片的 `photo_url` 不變，R2 上的檔名仍是 `ITEM2302210.jpg`。
+  - 通知：移除兩種後端 `notify_tracks` 不會產生的通知，`notification_id` 重新編號：
+    - 追蹤到期後才發的 23 筆。
+    - 物品當天 18:00 前已被領回卻仍通知的 22 筆。
+  - 物品狀態的變化：
+
+    | 狀態 | 改之前 | 改之後 |
+    | --- | --- | --- |
+    | `overdue_pending` | 44 | 128 |
+    | `waiting_disposal` | 35 | 30 |
+    | `disposed` | 7,956 | 7,878 |
+    | `selling` | 8 | 7 |
+
+    其他狀態不變。
+
+## 需要後端決定或處理
+
+1. **認領期限的算法不一致**
+   - 本文件與 `api.md`、後端 `CLAIM_DEADLINE` 用 `record_time + max_claim_days`。
+   - `Schema.md` 2.2（第十節第 1 點已定案）、報告與 seed 資料用「登記日隔天起算，期滿隔日 00:00」，例如 11/24 登記、30 天 → 12/25 00:00。
+   - seed 的 `record_time` 都是 00:00，兩種算法差 1 天。
+   - 請統一用哪一種。保存期限也以同一個認領期限為基準；DB 端的資料目前用後者。
+2. **整合測試寫死的 seed 資料要更新**：以下 7 個測試因上述資料變動而失敗，失敗的都是寫死的數字、ID 或順序，不是程式邏輯。
+   - `test_authority_items.py::test_list_only_includes_own_items_with_public_filters`
+   - `test_authority_sessions.py::test_started_session_is_locked`
+   - `test_authority_sessions.py::test_sellable_list`
+   - `test_authority_sessions.py::test_disposal_list`
+   - `test_items.py::test_status_filter_matches_any_selected_status`
+   - `test_sessions.py::test_seed_session_summary`
+   - `test_sessions.py::test_selling_item_detail_for_guest`
+
+   主要的變動：`SESSION49001` 從 9 件變成 8 件，`ITEM2302210` 改為 `ITEM1900607`，`ITEM1900447` 已不在場次中，`overdue_pending`、`waiting_disposal` 的件數改變。另外 `ITEM1900607` 已是 `sell` 類，`test_sellable_list` 需要另找 `pending` 的物品。
+3. **`sales_one_active_per_item`（`docs/index-proposal.md`）還沒加進 schema**
+   - 加了之後，`backend/scripts/concurrency_demo.py` 的對照組（沒有 `FOR UPDATE` 時產生兩筆有效交易，報告 3.4 用）會被 index 擋下，只剩一筆。
+   - 以下 2 個測試會失敗：
+     - `test_concurrency_demo.py::test_reservation_without_row_lock_creates_two_active_sales`
+     - `test_sales.py::test_partial_unique_index_violation_becomes_409`：測試自己建立 index，index 已存在時會出現 `DuplicateTable`。
+   - 請決定做法：
+     - (a) 加 index，對照組在自己的 transaction 內暫時 `DROP INDEX`，結束時 rollback；報告 3.4 一併說明 row lock 與 index 兩道防線。
+     - (b) 不加 index，只靠 `FOR UPDATE`。
+   - 決定後由 DB 端加進 `db/schema.sql`。

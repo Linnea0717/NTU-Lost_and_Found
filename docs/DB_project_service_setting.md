@@ -16,7 +16,7 @@ title: DB project - service setting
 **位置**
 - Atlas 叢集 `lostfound` → 資料庫 `lost_and_found` → collection `user_event`
 - 叢集裡另有 `ntu_lost_found` → `user_events`（5 筆舊的範例資料），後端請連 `lost_and_found.user_event`，舊的可刪
-- 共 17,680 筆：`search` 16,863 筆、`view_listing` 817 筆
+- 共 17,687 筆：`search` 16,863 筆、`view_listing` 824 筆
 
 **共通欄位**
 
