@@ -25,7 +25,7 @@ title: Schema
     - overdue_action
 - Sell_rule (weak)
     - **type_id**
-    - max_preserve_days (最長存放期限，自開始保管開始，當超過最常存放期限就應該被丟棄)
+    - max_preserve_days (認領期限結束後還可以保留、安排販售的天數；超過保存期限就應該被丟棄)
 - Color
     - **color_id**
     - color_name
@@ -176,7 +176,9 @@ title: Schema
 - `max_claim_days`：認領期限。
 - `overdue_action`：逾期後的處理方式，例如販售或丟棄。
 
-若類別允許販售，則另有 `Sell_rule`，其中 `max_preserve_days` 表示販售相關的最長保存天數。
+若類別允許販售，則另有 `Sell_rule`，其中 `max_preserve_days` 是認領期限結束後，物品還可以保留、安排販售的天數（見 `DECISION.md`）：
+
+- 保存期限 = 認領期限 + `max_preserve_days` 天
 
 目前的規則是：
 
@@ -304,12 +306,19 @@ claiming（認領期限內）
 
 當認領期限到期，系統根據 `Type.overdue_action` 分流。
 
-**若類別設定為販售：**
+**若類別設定為販售（`sell`）：**
 
-- 物品進入逾期處理流程。
-- 尚未安排販售時，可列為 `overdue_pending`。
+- 物品進入逾期處理流程，一律轉為 `overdue_pending`。
 - 安排到尚未開始的販售場次後，狀態改為 `pending_sale`。
 - 場次開始時，符合條件的物品改為 `selling`。
+- 保存期限到期時仍未安排販售、也沒有有效交易的物品，由每日 00:00 的排程轉為 `waiting_disposal`。
+
+**若類別設定為由管理人員決定（`pending`，「其他」類）：**
+
+- 同樣一律轉為 `overdue_pending`，由管理人員逐件選擇：
+  - 安排販售：依一般上架流程轉為 `pending_sale`。
+  - 不販售：轉為 `waiting_disposal`，實際處置後再登記為 `disposed`。
+- 保存期限到期時仍未決定的物品，同樣轉為 `waiting_disposal`。
 
 **若類別設定為丟棄：**
 
@@ -567,8 +576,7 @@ claiming（認領期限內）
    誰確認認領成功？是否需要管理人員核對證明？如何避免未登入者冒領？
 
 
-3. **販售保存期限從哪一天起算？**  
-   `max_preserve_days` 是從認領期限結束日、開始販售日，還是其他時間起算？
+3. ~~**販售保存期限從哪一天起算？**~~ 已決定：從認領期限結束起算，保存期限 = 認領期限 + `max_preserve_days` 天（見 `DECISION.md`）。
 
 4. **追蹤條件的關鍵字如何比對？**  
    是物品名稱、描述，還是兩者皆可？大小寫、部分字串及多關鍵字如何處理？
