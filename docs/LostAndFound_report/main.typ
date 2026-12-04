@@ -850,13 +850,13 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 執行後彙整近 90 天有選取「其他」（`TYPE23`）且輸入關鍵字的搜尋，依正規化關鍵字列出搜尋次數、平均結果數、零結果次數及原始輸入範例。由於物品類別可複選，這也包含同時選取其他類別的搜尋；Authority 可參考高頻關鍵字，評估是否新增物品類別或補充分類規則。此查詢不會修改事件紀錄。
 
-#code("analysis_other_type_keywords.js", lang: "js")
+#js-code("analysis_other_type_keywords.js")
 
 === NoSQL：販售商品瀏覽熱度
 
 執行後依瀏覽次數列出近 90 天各物品類別的商品瀏覽次數、不同商品數、平均價格，以及瀏覽當下商品已被預約或完成交易的瀏覽比例，供 Authority 比較各類商品的關注度，作為調整物品類別最長保存期限、販售定價與上架策略的參考。
 
-#code("analysis_listing_interest.js", lang: "js")
+#js-code("analysis_listing_interest.js")
 
 
 == 效能分析與索引設計

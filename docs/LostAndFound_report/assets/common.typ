@@ -28,8 +28,13 @@
 }
 
 // Source code read from assets/code/, so the report shows exactly the code we ran
-#let code(name, lang: "sql") = {
-  let body = raw(read("code/" + name), lang: lang, block: true)
+#let code(name) = {
+  let body = raw(read("code/" + name), lang: "sql", block: true)
+  block(breakable: false, body)
+}
+
+#let js-code(name) = {
+  let body = raw(read("code/" + name), lang: "js", block: true)
   block(breakable: false, body)
 }
 
