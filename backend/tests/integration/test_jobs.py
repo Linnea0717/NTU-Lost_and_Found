@@ -231,10 +231,10 @@ def test_end_sessions_rederives_items_without_active_sale(
 
     overdue = selling_item(client, owner, created, test_db, ended)
     expired_keep = selling_item(client, owner, created, test_db, ended)
-    # 保存期限（record_time + 180 天）在 AT 之前
+    # 保存期限（招領 180 天 + 保存 180 天）在 AT 之前
     test_db.execute(
         "UPDATE item SET record_time = %s, found_time = %s WHERE item_id = %s",
-        (AT - 200 * DAY, AT - 201 * DAY, expired_keep),
+        (AT - 400 * DAY, AT - 401 * DAY, expired_keep),
     )
     still_selling = selling_item(client, owner, created, test_db, ended, ongoing)
     still_upcoming = selling_item(

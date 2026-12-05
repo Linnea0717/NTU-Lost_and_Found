@@ -723,7 +723,66 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 == NoSQL 資料庫設計
 
-#text(fill: red)[（TODO：說明 NoSQL 資料庫儲存的行為資料、資料庫架構與對應的分析功能）]
+使用者的行為紀錄（搜尋、瀏覽販售商品）存放在 MongoDB Atlas 的 `lost_and_found` 資料庫。這類資料與 PostgreSQL 中的物品、交易資料性質不同：每次搜尋都會產生一筆，數量遠多於物品本身；寫入後不會再修改，也不需要交易或與其他資料表 JOIN；不同事件記錄的內容也不一樣。若放在 PostgreSQL，需要為每種事件建立資料表，且大量的紀錄會拖慢主要資料庫，因此我們以 MongoDB 的文件（document）儲存，每種事件只保存分析需要的欄位。
+
+所有紀錄共用 `user_event` collection，並以 `event_type` 區分事件種類；未登入或未提供有效工作階段識別碼時，`user_id` 或 `session_key` 為 Null。
+
+共通欄位及兩種事件的欄位設計如 @tab:nosql-common、@tab:nosql-search 與 @tab:nosql-view 所示。
+
+#figure(
+  kind: table,
+  caption: [MongoDB 文件 `user_event` 的共通欄位資訊],
+  rtable((
+    header: ("欄位", "型別", "說明"),
+    rows: (
+      (raw("event_type"), "String", "search 或 view_listing"),
+      (raw("ts"), "Date", "事件時間（UTC）"),
+      (raw("user_id"), "String / Null", "對應 PostgreSQL users.user_id"),
+      (raw("session_key"), "String / Null", "工作階段識別碼"),
+      (raw("device"), "String", "desktop 或 mobile"),
+      (raw("payload"), "Object", "依 event_type 保存的內容"),
+    ),
+  ), mono-body: false),
+) <tab:nosql-common>
+
+`search` 記錄搜尋關鍵字、篩選條件及結果筆數；關鍵字另存正規化版本。
+
+#figure(
+  kind: table,
+  caption: [`search` 事件的 `payload` 欄位],
+  rtable((
+    header: ("欄位", "型別", "說明"),
+    rows: (
+      (raw("keyword"), "String / Null", "原始關鍵字；未輸入為 Null"),
+      (raw("keyword_norm"), "String / Null", "正規化關鍵字；未輸入為 Null"),
+      (raw("filters"), "Object", "類別、建築物、顏色（字串陣列）及拾獲日期範圍（YYYY-MM-DD 或 Null）"),
+      (raw("result_count"), "Integer", "符合條件的結果筆數"),
+    ),
+  ), mono-body: false),
+) <tab:nosql-search>
+
+`view_listing` 記錄商品詳情瀏覽，並保存瀏覽當下的商品、價格及場次狀態。
+
+#figure(
+  kind: table,
+  caption: [`view_listing` 事件的 `payload` 欄位],
+  rtable((
+    header: ("欄位", "型別", "說明"),
+    rows: (
+      (raw("item_id"), "String", "販售物品 ID"),
+      (raw("sell_session_id"), "String", "販售場次 ID"),
+      (raw("type_id"), "String", "物品類別 ID"),
+      (raw("type_name"), "String", "瀏覽當下的物品類別"),
+      (raw("price"), "Number", "瀏覽當下的販售價格"),
+      (raw("already_reserved"), "Boolean", "是否已預約或完成交易"),
+      (raw("session_live"), "Boolean", "場次是否進行中"),
+      (raw("seconds_to_start"), "Integer", "距離場次開始秒數；負值表示已開始"),
+    ),
+  ), mono-body: false),
+) <tab:nosql-view>
+
+為了加速行為資料的常見分析查詢，`user_event` collection 依查詢條件建立索引。`{ event_type: 1, ts: -1 }` 支援依事件種類及時間區間篩選；`{ user_id: 1, ts: -1 }` 支援查詢特定使用者的行為紀錄；`{ "payload.keyword_norm": 1 }` 支援依正規化關鍵字彙整搜尋；`{ "payload.item_id": 1, ts: -1 }` 則支援查詢特定商品的瀏覽紀錄。
+
 
 = 系統實作
 
@@ -786,6 +845,18 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 此分析比較追蹤條件設定的數量（物品類別、建築物、關鍵字、顏色中設定了幾種）與通知、找回的關係。「找回」定義為會員收到通知的物品後來由本人領回，以領回紀錄的 `claimant_user_id` 對應追蹤的會員，與系統將追蹤更新為 `found` 的規則相同。指令以相關子查詢計算每筆追蹤的條件數與通知數，再以 `ROLLUP` 同時算出各組與全體的結果。
 
 #code("analysis_track_effect.sql")
+
+=== NoSQL：其他類別搜尋關鍵字分析
+
+執行後彙整近 90 天有選取「其他」（`TYPE23`）且輸入關鍵字的搜尋，依正規化關鍵字列出搜尋次數、平均結果數、零結果次數及原始輸入範例。由於物品類別可複選，這也包含同時選取其他類別的搜尋；Authority 可參考高頻關鍵字，評估是否新增物品類別或補充分類規則。此查詢不會修改事件紀錄。
+
+#js-code("analysis_other_type_keywords.js")
+
+=== NoSQL：販售商品瀏覽熱度
+
+執行後依瀏覽次數列出近 90 天各物品類別的商品瀏覽次數、不同商品數、平均價格，以及瀏覽當下商品已被預約或完成交易的瀏覽比例，供 Authority 比較各類商品的關注度，作為調整物品類別最長保存期限、販售定價與上架策略的參考。
+
+#js-code("analysis_listing_interest.js")
 
 
 == 效能分析與索引設計

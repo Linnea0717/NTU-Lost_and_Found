@@ -1,6 +1,6 @@
 # 逾期待處理物品流程決策
 
-> 狀態：已決定，待實作  
+> 狀態：已實作（2026-12-05）  
 > 本文件記錄逾期物品處理流程及保存期限的確定修正，供後端、前端與文件同步更新。
 
 ## 背景
@@ -118,3 +118,17 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
      - (a) 加 index，對照組在自己的 transaction 內暫時 `DROP INDEX`，結束時 rollback；報告 3.4 一併說明 row lock 與 index 兩道防線。
      - (b) 不加 index，只靠 `FOR UPDATE`。
    - 決定後由 DB 端加進 `db/schema.sql`。
+
+## 後端的處理（2026-12-05）
+
+1. **認領期限**：統一採 `Schema.md` 2.2 的算法，從登記日（臺北時間）隔天起算 `max_claim_days` 天，期滿隔日 00:00 到期，與追蹤的 `expires_at` 相同。保存期限 = 此認領期限 + `max_preserve_days` 天。`api.md` 的 `claim_deadline`、`preserve_deadline` 已同步。
+2. **整合測試**：7 個測試已依新的 seed 資料更新；`test_sellable_list` 改用測試建立的 `pending` 物品。
+3. **`sales_one_active_per_item`**：已加入 `db/schema.sql`。併行展示的對照組不刪除 index，改為展示兩道防線：
+   - 沒有 `FOR UPDATE` 時，第二人同樣讀到 `selling` 而通過應用層的檢查，INSERT 被 index 擋下。
+   - 有 `FOR UPDATE` 時，第二人在讀取物品時等待，讀到 `pending_payment` 後放棄。
+   - 兩種情況 DB 中都只有一筆有效交易。Supabase 上的資料庫需要另外執行此 `CREATE UNIQUE INDEX`。
+4. **Authority 的操作**：
+   - 逾期待處理頁使用 `GET /api/authority/overdue?list=overdue_pending`。
+   - 不販售使用 `POST /api/authority/items/{item_id}/send-to-disposal`，只接受 `overdue_action = pending` 且狀態為 `overdue_pending` 的物品；`sell` 類別等保存期限到期，由排程轉 `waiting_disposal`。
+   - `pending` 類別的物品可以上架，條件與 `sell` 相同。
+5. **類別規則**：`overdue_action` 為 `sell` 或 `pending` 時 `max_preserve_days` 必填；不再要求 `max_preserve_days` 大於或等於 `max_claim_days`。

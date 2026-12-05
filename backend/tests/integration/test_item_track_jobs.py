@@ -32,8 +32,8 @@ EARLY = datetime(2025, 7, 1, 12, 0, tzinfo=TAIPEI)
 HOUR = timedelta(hours=1)
 DAY = timedelta(days=1)
 
-# 測試建立的類別：招領 10 天、保存 30 天，讓「逾期但仍在保存期限內」的情況可以出現
-# （匯入資料的 sell 類別招領與保存都是 180 天，逾期即超過保存期限）
+# 測試建立的類別：招領 10 天、保存 30 天，期限較短，方便設定「逾期但仍在保存期限內」與
+# 「已超過保存期限」的物品
 SELL_TYPE = "TYPE90"
 PENDING_TYPE = "TYPE91"
 DISCARD_TYPE = "TYPE08"  # 影印卡、悠遊卡：discard，招領 180 天，沒有 sell_rule
@@ -129,36 +129,41 @@ def test_overdue_items_moves_items_past_deadlines(
     def item(type_id: str, recorded: timedelta, status: ItemStatus = "claiming") -> str:
         return new_item(client, owner, items, test_db, recorded, status, type_id=type_id)
 
-    # claim_deadline = record_time + 10 天，preserve_deadline = record_time + 30 天
-    sell_overdue = item(SELL_TYPE, -11 * DAY)
-    sell_at_deadline = item(SELL_TYPE, -10 * DAY)  # 招領期限與 now 相同即算超過
+    # EARLY 為 2025-07-01 12:00。claim_deadline = 登記日 + 11 天的 00:00，
+    # preserve_deadline = claim_deadline + 30 天
+    sell_overdue = item(SELL_TYPE, -11 * DAY)  # 06-20 12:00 登記，07-01 00:00 逾期
+    sell_late_same_day = item(SELL_TYPE, -11 * DAY + 11 * HOUR)  # 06-20 23:00 登記，同樣 07-01
     pending_overdue = item(PENDING_TYPE, -11 * DAY)
-    sell_past_preserve = item(SELL_TYPE, -31 * DAY)
     discard_overdue = item(DISCARD_TYPE, -181 * DAY)
-    sell_in_time = item(SELL_TYPE, -10 * DAY + HOUR)
+    # 排程停擺後補跑：招領與保存期限都已過（05-20 登記，保存期限 06-30 00:00）
+    sell_past_preserve = item(SELL_TYPE, -42 * DAY)
+    pending_past_preserve = item(PENDING_TYPE, -42 * DAY)
+    overdue_past_preserve = item(SELL_TYPE, -42 * DAY, "overdue_pending")
+    # 06-21 01:00 登記，07-02 00:00 才逾期
+    sell_in_time = item(SELL_TYPE, -10 * DAY - 11 * HOUR)
     discard_in_time = item(DISCARD_TYPE, -11 * DAY)
-    overdue_past_preserve = item(SELL_TYPE, -31 * DAY, "overdue_pending")
     overdue_in_time = item(SELL_TYPE, -11 * DAY, "overdue_pending")
     # 販售中、已領回的物品不處理，即使已超過期限
-    selling = item(SELL_TYPE, -31 * DAY, "selling")
-    pending_sale = item(SELL_TYPE, -31 * DAY, "pending_sale")
-    reclaimed = item(SELL_TYPE, -31 * DAY, "reclaimed")
+    selling = item(SELL_TYPE, -42 * DAY, "selling")
+    pending_sale = item(SELL_TYPE, -42 * DAY, "pending_sale")
+    reclaimed = item(SELL_TYPE, -42 * DAY, "reclaimed")
 
     before = {i: history(test_db, i) for i in items}
-    assert run_at_early(client, admin, "overdue_items") == 6
+    assert run_at_early(client, admin, "overdue_items") == 7
 
-    expected = {
-        sell_overdue: "overdue_pending",
-        sell_at_deadline: "overdue_pending",
-        pending_overdue: "overdue_pending",
-        sell_past_preserve: "waiting_disposal",
-        discard_overdue: "waiting_disposal",
-        overdue_past_preserve: "waiting_disposal",
+    added: dict[str, list[str]] = {
+        sell_overdue: ["overdue_pending"],
+        sell_late_same_day: ["overdue_pending"],
+        pending_overdue: ["overdue_pending"],
+        discard_overdue: ["waiting_disposal"],
+        # sell、pending 不直接跳到 waiting_disposal：先轉 overdue_pending，歷程兩筆
+        sell_past_preserve: ["overdue_pending", "waiting_disposal"],
+        pending_past_preserve: ["overdue_pending", "waiting_disposal"],
+        overdue_past_preserve: ["waiting_disposal"],
     }
-    for item_id, status in expected.items():
-        assert current_status(test_db, item_id) == status, item_id
-        # 一次轉到最後的狀態，歷程只多一筆
-        assert history(test_db, item_id) == before[item_id] + [status], item_id
+    for item_id, statuses in added.items():
+        assert current_status(test_db, item_id) == statuses[-1], item_id
+        assert history(test_db, item_id) == before[item_id] + statuses, item_id
     for item_id in (
         sell_in_time, discard_in_time, overdue_in_time, selling, pending_sale, reclaimed,
     ):  # fmt: skip

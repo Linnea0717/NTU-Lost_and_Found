@@ -36,7 +36,7 @@ from ..authority_sessions import (
 from ..errors import ApiError
 from ..fields import Price, SellingName
 from ..ids import next_id
-from ..item_status import derive_sale_flow_status, lock_item, require_status
+from ..item_status import SELLABLE_ACTIONS, derive_sale_flow_status, lock_item, require_status
 from ..pagination import PageParams, page_params
 from ..photos import own_photo_key, photo_key, read_photo
 from ..responses import ok, ok_page
@@ -168,7 +168,7 @@ def list_item(
         item = check_owner(lock_item(cur, body.item_id), user)
         require_status(item, *LISTABLE_STATUSES)
         terms = fetch_sell_terms(cur, body.item_id)
-        if terms["overdue_action"] != "sell":
+        if terms["overdue_action"] not in SELLABLE_ACTIONS:
             raise ApiError(422, "ITEM_NOT_SELLABLE", "此類別的物品不可販售")
         require_not_started(session)
         if is_listed(cur, session_id, body.item_id):

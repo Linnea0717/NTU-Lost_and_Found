@@ -33,6 +33,11 @@
   block(breakable: false, body)
 }
 
+#let js-code(name) = {
+  let body = raw(read("code/" + name), lang: "js", block: true)
+  block(breakable: false, body)
+}
+
 // Bold sub-problem label, e.g. (a)
 #let sub(label) = block(above: 1.3em, below: 0.7em, sticky: true, text(weight: "bold", label))
 

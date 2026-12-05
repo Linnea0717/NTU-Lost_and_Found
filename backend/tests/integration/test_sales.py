@@ -299,10 +299,10 @@ def test_partial_unique_index_violation_becomes_409(
     test_db: psycopg.Connection[Any],
     ongoing: str,
 ) -> None:
-    """DB 組建立 partial unique index 後，撞 index 的 UniqueViolation 同樣回 409。
+    """撞 partial unique index sales_one_active_per_item 的 UniqueViolation 回 409。
 
-    row lock 已讓第二筆有效交易無法寫入，因此在 rollback 的 transaction 內暫時建立 index，
-    直接寫入兩筆交易，驗證 active_sale_guard 的轉換。
+    row lock 已讓第二筆有效交易無法經 API 寫入，因此不經 API 直接寫入兩筆交易
+    （在 rollback 的 transaction 內），驗證 active_sale_guard 的轉換。
     """
     item_id = selling_item(client, owner, created, test_db, ongoing)
     buyer_id, _ = new_member(client)
@@ -311,10 +311,6 @@ def test_partial_unique_index_violation_becomes_409(
         " VALUES (%s, %s, %s, %s, 'pending_payment')"
     )
     with test_db.transaction(force_rollback=True):
-        test_db.execute(
-            "CREATE UNIQUE INDEX sales_one_active_per_item ON sales (item_id)"
-            " WHERE status IN ('pending_payment', 'completed')"
-        )
         test_db.execute(insert, ("SALE99991", item_id, ongoing, buyer_id))
         with pytest.raises(ApiError) as exc_info:
             with active_sale_guard():
