@@ -11,9 +11,8 @@ CREATE UNIQUE INDEX sales_one_active_per_item
 ```
 
 - 用途：同一件物品在任一時刻最多一筆 `pending_payment` 或 `completed` 交易。物品可同時上架多個場次，因此以 `item_id` 為單位，不能用 `(item_id, session_id)`。
-- 後端目前只以 `SELECT ... FROM item WHERE item_id = %s FOR UPDATE` 保證；此 index 是 DB 層的最後防線，建立後報告 3.4 可同時說明 row lock 與 constraint 兩種機制。
-- 後端以 index 名稱 `sales_one_active_per_item` 辨識此違反並回 `409 ITEM_ALREADY_RESERVED`，建立時請沿用此名稱。
-- 建立前先確認既有資料沒有違反（目前 `sales` 只有 1 筆）。
+- 已加入 `db/schema.sql`。後端預約時以 `SELECT ... FROM item WHERE item_id = %s FOR UPDATE` 保證，此 index 是 DB 層的最後防線：`backend/scripts/concurrency_demo.py` 的對照組在沒有 row lock 時，第二筆交易的 INSERT 由此 index 擋下。
+- 後端以 index 名稱 `sales_one_active_per_item` 辨識此違反並回 `409 ITEM_ALREADY_RESERVED`。
 
 ## 效能：遺失物查詢
 
@@ -56,7 +55,8 @@ SELECT i.item_id, i.name,
        i.authority_id, au.user_name AS authority_name,
        a.building_id AS authority_building_id, ab.name AS authority_building_name,
        i.current_status,
-       i.record_time + t.max_claim_days * INTERVAL '1 day' AS claim_deadline
+       (date_trunc('day', i.record_time AT TIME ZONE 'Asia/Taipei')
+        + make_interval(days => t.max_claim_days + 1)) AT TIME ZONE 'Asia/Taipei' AS claim_deadline
 FROM item AS i
 LEFT JOIN type AS t ON t.type_id = i.type_id
 LEFT JOIN building AS fb ON fb.building_id = i.found_building_id

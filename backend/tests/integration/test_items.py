@@ -28,7 +28,7 @@ NEWEST_ITEM = {
         "building": {"building_id": "BD014", "name": "總圖書館"},
     },
     "current_status": "claiming",
-    "claim_deadline": "2027-05-24T00:00:00+08:00",  # record_time + 180 天
+    "claim_deadline": "2027-05-25T00:00:00+08:00",  # 登記日隔天起算 180 天，期滿隔日 00:00
 }
 
 
@@ -85,7 +85,7 @@ def test_different_filters_must_all_match(client: TestClient) -> None:
 
 def test_status_filter_matches_any_selected_status(client: TestClient) -> None:
     body = search(client, status=["overdue_pending", "waiting_disposal"])
-    assert body["meta"]["total"] == 44 + 35
+    assert body["meta"]["total"] == 128 + 30
     assert {item["current_status"] for item in body["data"]} <= {
         "overdue_pending",
         "waiting_disposal",
@@ -160,7 +160,7 @@ def test_item_detail_adds_text_fields_without_reclaim_or_history(client: TestCli
             "building": {"building_id": "BD025", "name": "第二學生活動中心（二活）"},
         },
         "current_status": "reclaimed",
-        "claim_deadline": "2025-10-27T00:00:00+08:00",
+        "claim_deadline": "2025-10-28T00:00:00+08:00",
         "description": "飲料提袋（提袋米白色、水壺粉色、折傘黃色）",
         "location_description": "二活5樓女廁",
     }

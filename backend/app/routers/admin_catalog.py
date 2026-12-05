@@ -18,6 +18,7 @@ from ..auth import require_role
 from ..errors import ApiError, FieldErrors, validation_error, validation_failed
 from ..fields import BuildingId, BuildingName, Department, RuleDays, TypeName
 from ..ids import next_id
+from ..item_status import SELLABLE_ACTIONS
 from ..responses import ok
 from .catalog import TYPE_SELECT
 
@@ -87,14 +88,12 @@ TYPE_NAME_TAKEN = "類別名稱已被使用"
 
 
 def rule_errors(body: TypeProfile) -> FieldErrors:
-    """招領與保存規則的檢查。max_claim_days 在 type、max_preserve_days 在 sell_rule，
-    兩表之間的關係無法以 CHECK 表達，由後端在寫入兩表的同一個 transaction 內驗證。"""
-    if body.max_preserve_days is None:
-        if body.overdue_action == "sell":
-            return {"max_preserve_days": ["可販售的類別須填寫保存天數"]}
-        return {}
-    if body.max_preserve_days < body.max_claim_days:
-        return {"max_preserve_days": ["保存天數須大於或等於招領天數"]}
+    """招領與保存規則的檢查：sell、pending 類別須有 sell_rule（保存期限 = 招領期限 +
+    max_preserve_days，pending 物品也可由 Authority 安排販售）。max_claim_days 在 type、
+    max_preserve_days 在 sell_rule，兩表之間的關係無法以 CHECK 表達，由後端在寫入兩表的
+    同一個 transaction 內驗證。"""
+    if body.max_preserve_days is None and body.overdue_action in SELLABLE_ACTIONS:
+        return {"max_preserve_days": ["可販售或待決定的類別須填寫保存天數"]}
     return {}
 
 

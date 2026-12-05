@@ -125,6 +125,13 @@ CREATE TABLE sales (
     ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
+-- 同一件物品在任一時刻最多一筆有效交易（pending_payment 或 completed）。
+-- 後端預約時以 FOR UPDATE 鎖住物品，此 index 是 DB 層的最後防線；
+-- 後端以此名稱辨識違反並回 409 ITEM_ALREADY_RESERVED（docs/index-proposal.md）
+CREATE UNIQUE INDEX sales_one_active_per_item
+  ON sales (item_id)
+  WHERE status IN ('pending_payment', 'completed');
+
 -- ---------- 失物追蹤 ----------
 CREATE TABLE member_track (
   track_id    VARCHAR(10) PRIMARY KEY,

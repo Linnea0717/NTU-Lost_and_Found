@@ -1,6 +1,7 @@
 """逾期處理清單（api.md 7.2）的查詢；endpoint 在 routers/authority_overdue.py。
 
 rows, meta = search_sellable(cur, authority_id, session, params)   # → formats.overdue_item()
+rows, meta = search_sellable(cur, authority_id, None, params, ("overdue_pending",))  # 逾期待處理頁
 rows, meta = search_disposal(cur, authority_id, params)            # → formats.disposal_item()
 """
 
@@ -12,7 +13,7 @@ from psycopg.rows import DictRow
 
 from .authority_sessions import LISTABLE_STATUSES
 from .item_search import ITEM_FROM, SUMMARY_COLUMNS
-from .item_status import PRESERVE_DEADLINE
+from .item_status import PRESERVE_DEADLINE, SELLABLE_ACTIONS, ItemStatus
 from .pagination import PageParams, fetch_page
 
 SELLABLE_COLUMNS = sql.SQL(
@@ -44,20 +45,23 @@ def search_sellable(
     authority_id: str,
     session: DictRow | None,
     params: PageParams,
+    statuses: tuple[ItemStatus, ...] = LISTABLE_STATUSES,
 ) -> tuple[list[DictRow], dict[str, Any]]:
-    """自己保管、狀態為 overdue_pending、pending_sale、selling 的物品（含不可販售的類別）。
+    """自己保管、狀態在 statuses 中的物品（含不可販售的類別）。
 
-    session 不為 None 時（需有 session_id、start_time），只列可加入該場次的物品：類別可販售、
+    statuses 預設為 overdue_pending、pending_sale、selling（拍賣會頁）；逾期待處理頁只傳 overdue_pending。
+
+    session 不為 None 時（需有 session_id、start_time），只列可加入該場次的物品：類別為 sell 或 pending、
     尚未上架在此場次，且保存期限晚於場次的開始時間。
     """
     conditions: list[sql.Composable] = [
         sql.SQL("i.authority_id = %s"),
         sql.SQL("i.current_status = ANY(%s)"),
     ]
-    args: list[Any] = [authority_id, list(LISTABLE_STATUSES)]
+    args: list[Any] = [authority_id, list(statuses)]
     if session is not None:
         conditions += [
-            sql.SQL("t.overdue_action = 'sell'"),
+            sql.SQL("t.overdue_action = ANY(%s)"),
             sql.SQL(
                 """NOT EXISTS (
                     SELECT 1 FROM selling_item AS si
@@ -67,7 +71,7 @@ def search_sellable(
             # 沒有保存期限時不限制，與上架的檢查一致
             sql.SQL("({pd} IS NULL OR {pd} > %s)").format(pd=PRESERVE_DEADLINE),
         ]
-        args += [session["session_id"], session["start_time"]]
+        args += [list(SELLABLE_ACTIONS), session["session_id"], session["start_time"]]
 
     from_where = (
         ITEM_FROM

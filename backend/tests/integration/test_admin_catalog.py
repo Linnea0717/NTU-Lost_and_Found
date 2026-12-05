@@ -205,20 +205,22 @@ def assert_type_rejected(res: Any, fields: list[str]) -> None:
     assert sorted(res.json()["errors"]) == sorted(fields)
 
 
-def test_sell_requires_preserve_days(client: TestClient, admin: dict[str, str]) -> None:
-    body = type_body(overdue_action="sell", max_preserve_days=None)
+@pytest.mark.parametrize("action", ["sell", "pending"])
+def test_sellable_actions_require_preserve_days(
+    client: TestClient, admin: dict[str, str], action: str
+) -> None:
+    body = type_body(overdue_action=action, max_preserve_days=None)
     res = client.post("/api/admin/types", json=body, headers=admin)
     assert_type_rejected(res, ["max_preserve_days"])
     assert all(t["name"] != body["name"] for t in list_data(client, "/api/types"))
 
 
-def test_preserve_days_must_not_be_less_than_claim_days(
+def test_preserve_days_may_be_less_than_claim_days(
     client: TestClient, admin: dict[str, str]
 ) -> None:
-    body = type_body(max_claim_days=30, max_preserve_days=29)
-    res = client.post("/api/admin/types", json=body, headers=admin)
-    assert_type_rejected(res, ["max_preserve_days"])
-    assert all(t["name"] != body["name"] for t in list_data(client, "/api/types"))
+    """max_preserve_days 是招領期限之後的天數，不需大於或等於 max_claim_days。"""
+    data = create_type(client, admin, max_claim_days=30, max_preserve_days=7)
+    assert (data["max_claim_days"], data["max_preserve_days"]) == (30, 7)
 
 
 def test_create_type_rejects_duplicate_name(client: TestClient, admin: dict[str, str]) -> None:
@@ -229,7 +231,7 @@ def test_create_type_rejects_duplicate_name(client: TestClient, admin: dict[str,
 
 def test_type_errors_are_reported_together(client: TestClient, admin: dict[str, str]) -> None:
     name = public_type(client, "TYPE01")["name"]
-    body = type_body(name=name, max_claim_days=30, max_preserve_days=10)
+    body = type_body(name=name, max_preserve_days=None)
     res = client.post("/api/admin/types", json=body, headers=admin)
     assert_type_rejected(res, ["name", "max_preserve_days"])
 
@@ -304,7 +306,7 @@ def test_update_type_rejects_other_types_name(client: TestClient, admin: dict[st
 
 def test_rejected_update_leaves_type_unchanged(client: TestClient, admin: dict[str, str]) -> None:
     created = create_type(client, admin)
-    body = type_body(name="不該寫入", max_claim_days=50, max_preserve_days=40)
+    body = type_body(name="不該寫入", max_claim_days=50, max_preserve_days=None)
     res = update_type(client, admin, created["type_id"], body)
 
     assert_type_rejected(res, ["max_preserve_days"])

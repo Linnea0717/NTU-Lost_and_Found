@@ -22,6 +22,7 @@ from ..authority_items import (
     fetch_detail_row,
     replace_colors,
 )
+from ..authority_sessions import fetch_sell_terms
 from ..claim_codes import check_claimant
 from ..errors import ApiError, validation_error
 from ..fields import (
@@ -195,6 +196,23 @@ def reclaim_item(
         change_status(cur, item_id, "reclaimed")
         if claim is not None:
             mark_found(cur, claim[0], item_id)
+        data = fetch_detail(cur, item_id)
+    return ok(data)
+
+
+@router.post("/{item_id}/send-to-disposal")
+def send_to_disposal(item_id: str, user: DictRow = Depends(require_authority)) -> dict[str, Any]:
+    """逾期待處理頁「不販售」：overdue_pending → waiting_disposal，只限類別 overdue_action = pending。
+
+    只接受 overdue_pending：已上架（pending_sale、selling）或已有有效交易的物品不是此狀態，
+    因此不會被處置；要改為處置須先下架。sell 類別不能手動處置，由排程在保存期限到期時處理。
+    """
+    with db.transaction() as cur:
+        item = check_owner(lock_item(cur, item_id), user)
+        require_status(item, "overdue_pending")
+        if fetch_sell_terms(cur, item_id)["overdue_action"] != "pending":
+            raise ApiError(422, "ITEM_NOT_DISPOSABLE", "只有待管理人員決定的類別可以選擇不販售")
+        change_status(cur, item_id, "waiting_disposal")
         data = fetch_detail(cur, item_id)
     return ok(data)
 

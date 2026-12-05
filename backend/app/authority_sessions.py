@@ -102,6 +102,7 @@ def earliest_preserve_deadline(cur: Cursor[DictRow], session_id: str) -> datetim
             SELECT MIN({preserve_deadline}) AS deadline
             FROM selling_item AS si
             JOIN item AS i ON i.item_id = si.item_id
+            JOIN type AS t ON t.type_id = i.type_id
             LEFT JOIN sell_rule AS sr ON sr.type_id = i.type_id
             WHERE si.session_id = %s
             """

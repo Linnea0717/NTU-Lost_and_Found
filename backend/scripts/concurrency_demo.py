@@ -11,7 +11,9 @@
 2. 物品同時上架在兩個場次，N 人分別從兩個場次預約
 3. 搶到的人取消後，N 人再搶一次
 4. 對照組：不經後端，以兩條 DB 連線依固定順序交錯執行「讀物品狀態 → 寫入交易」，
-   比較有無 FOR UPDATE 的結果
+   比較有無 FOR UPDATE 的結果：沒有 row lock 時第二人也通過狀態檢查，由 partial unique
+   index sales_one_active_per_item 擋下 INSERT；有 row lock 時第二人在讀取時就等待，
+   讀到 pending_payment 後放棄。兩者 DB 中都只有一筆有效交易（兩道防線）
 
 情境 1–3 先由另一條連線鎖住物品，等後端的請求都停在 FOR UPDATE 後才放行，
 確保請求確實同時抵達 DB；每一輪結束後檢查 DB 中該物品恰好一筆有效交易。
@@ -37,6 +39,7 @@ from backend.app.config import get_settings
 from backend.app.db import POOL_SIZE
 from backend.app.ids import next_id
 from backend.app.item_status import change_status
+from backend.app.sales import ACTIVE_SALE_INDEX
 
 # 測試資料：總圖一樓服務台保管的雨傘（TYPE18 可販售）
 DEMO_AUTHORITY = "USER0049"
@@ -100,8 +103,9 @@ class ControlResult:
     lock: bool
     item_id: str
     second_waited: bool  # 第二個 transaction 是否在 FOR UPDATE 等待
-    # inserted：第二人也寫入交易；rejected：讀到 pending_payment 而放棄
-    second_outcome: Literal["inserted", "rejected"]
+    # inserted：第二人也寫入交易；blocked_by_index：讀到 selling，INSERT 被
+    # sales_one_active_per_item 擋下；rejected：讀到 pending_payment 而放棄
+    second_outcome: Literal["inserted", "blocked_by_index", "rejected"]
     active_sales: int
 
 
@@ -391,7 +395,8 @@ def control_race(db_url: str, lock: bool) -> ControlResult:
     3. A 寫入交易並 commit
     4. B 讀到的狀態若為 selling 就寫入交易並 commit，否則 rollback
 
-    沒有 row lock 時 B 依舊的狀態通過檢查，同一物品出現兩筆有效交易（race condition）。
+    沒有 row lock 時 B 依舊的狀態通過應用層的檢查（race condition），INSERT 由 partial unique
+    index sales_one_active_per_item 擋下；資料庫沒有此 index 時會出現兩筆有效交易。
     """
     item_id, session_ids = prepare_listing(db_url, 1)
     session_id = session_ids[0]
@@ -422,11 +427,17 @@ def control_race(db_url: str, lock: bool) -> ControlResult:
             insert_sale(a, item_id, session_id, buyer_a)
             a.commit()
 
-            outcome: Literal["inserted", "rejected"]
+            outcome: Literal["inserted", "blocked_by_index", "rejected"]
             if b_status.result() == "selling":
-                insert_sale(b, item_id, session_id, buyer_b)
-                b.commit()
-                outcome = "inserted"
+                try:
+                    insert_sale(b, item_id, session_id, buyer_b)
+                    b.commit()
+                    outcome = "inserted"
+                except psycopg.errors.UniqueViolation as exc:
+                    if exc.diag.constraint_name != ACTIVE_SALE_INDEX:
+                        raise
+                    b.rollback()
+                    outcome = "blocked_by_index"
             else:
                 b.rollback()
                 outcome = "rejected"
@@ -458,7 +469,11 @@ def print_scenario(index: int, result: ScenarioResult) -> None:
 def print_control(result: ControlResult) -> None:
     label = "有 FOR UPDATE" if result.lock else "沒有 FOR UPDATE"
     waited = "等待 A commit 後讀到 pending_payment" if result.second_waited else "與 A 同時讀到 selling"
-    second = "也寫入交易" if result.second_outcome == "inserted" else "放棄預約並 rollback"
+    second = {
+        "inserted": "也寫入交易",
+        "blocked_by_index": f"寫入交易時被 {ACTIVE_SALE_INDEX} 擋下並 rollback",
+        "rejected": "放棄預約並 rollback",
+    }[result.second_outcome]
     print(f"  {label}：B {waited}，{second}；有效交易 {result.active_sales} 筆")
 
 
@@ -491,10 +506,13 @@ def main() -> None:
     print_control(unlocked)
     print_control(locked)
 
-    # 對照組須重現 race condition（兩筆），加上 FOR UPDATE 後只有一筆
+    # 對照組：沒有 FOR UPDATE 時 B 通過狀態檢查、由 index 擋下；有 FOR UPDATE 時 B 在讀取時等待。
+    # 兩者都只有一筆有效交易
     passed = (
         all(r.passed for r in scenarios)
-        and unlocked.active_sales == 2
+        and unlocked.second_outcome == "blocked_by_index"
+        and unlocked.active_sales == 1
+        and locked.second_outcome == "rejected"
         and locked.active_sales == 1
     )
     print("全部通過" if passed else "有情境失敗")

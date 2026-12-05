@@ -7,12 +7,7 @@ title: DB 與 API 文件對不上的地方
 
 ## 還沒解決的
 
-| # | 問題 | 說明 |
-|---|---|---|
-| 14 | **保存期限的算法** | 已決定改成「認領期限 + `max_preserve_days`」（`DECISION.md`）。DB 端的 `Schema.md`、報告、seed 資料已改；後端 `PRESERVE_DEADLINE`、逾期排程、`pending` 上架與 `api.md` 待後端依 `DECISION.md` 實作 |
-| 15 | **認領期限的算法** | `api.md`、後端是 `record_time + max_claim_days`；`Schema.md` 2.2、報告、資料是「登記日隔天起算，期滿隔日 00:00」，seed 資料兩者差 1 天。待統一（`DECISION.md`「需要後端決定或處理」第 1 點） |
-| 16 | **`sales_one_active_per_item`** | 加進 schema 會擋下併行預約展示的對照組，待後端決定（`DECISION.md` 第 3 點） |
-| 17 | **整合測試寫死 seed 資料** | 2026-12-05 資料更新後 7 個測試的預期值要改（`DECISION.md` 第 2 點） |
+目前沒有。
 
 ## 已解決的
 
@@ -31,6 +26,10 @@ title: DB 與 API 文件對不上的地方
 | 11 | 追蹤的種類可複選 | ✅ DB 新增 `track_item_types`；API 改成 `Track.types`（`TypeRef[]`），request 送 `type_ids` |
 | 12 | 哪些狀態可以登記領回 | ✅ 後端只允許 `claiming`，與 DB 的設定一致 |
 | 13 | 領回紀錄與會員帳號 | ✅ 後端已改用認領碼，登記領回寫入 `claimant_user_id` |
+| 14 | 保存期限的算法 | ✅ 後端改為「認領期限 + `max_preserve_days`」，逾期排程、`pending` 上架與 `api.md` 已依 `DECISION.md` 實作 |
+| 15 | 認領期限的算法 | ✅ 統一為「登記日隔天起算，期滿隔日 00:00」，`api.md` 與後端已改 |
+| 16 | `sales_one_active_per_item` | ✅ 已加入 `db/schema.sql`，併行展示的對照組改為展示 index 擋下第二筆交易 |
+| 17 | 整合測試寫死 seed 資料 | ✅ 已依 2026-12-05 的資料更新 |
 
 ## 狀態轉換與其他規則
 
