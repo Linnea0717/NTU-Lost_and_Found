@@ -92,13 +92,15 @@ def test_scenarios_can_run_repeatedly(client: TestClient, db_url: str) -> None:
     assert demo.same_session(client, db_url, members).passed
 
 
-def test_reservation_without_row_lock_creates_two_active_sales(
+def test_reservation_without_row_lock_is_blocked_by_unique_index(
     db_url: str, test_db: psycopg.Connection[Any]
 ) -> None:
+    """沒有 row lock 時第二人也通過狀態檢查（race condition），由 partial unique index 擋下。"""
     result = demo.control_race(db_url, lock=False)
 
-    assert result.active_sales == 2
-    assert result.second_outcome == "inserted"
+    assert not result.second_waited
+    assert result.second_outcome == "blocked_by_index"
+    assert result.active_sales == 1
     assert not item_exists(test_db, result.item_id)
 
 

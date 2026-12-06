@@ -130,9 +130,9 @@ SELECT COUNT(*) FROM (
 
 | 格式 | 欄位 |
 | --- | --- |
-| `ItemSummary` | `item_id`、`name`、`type`（`TypeRef`）、`colors`、`found_time`、`record_time`、`found_building`（`BuildingRef`）、`found_floor`、`authority`（`AuthorityRef`）、`current_status`、`claim_deadline`（計算：`record_time + max_claim_days`） |
+| `ItemSummary` | `item_id`、`name`、`type`（`TypeRef`）、`colors`、`found_time`、`record_time`、`found_building`（`BuildingRef`）、`found_floor`、`authority`（`AuthorityRef`）、`current_status`、`claim_deadline`（計算：從 `record_time` 的隔天（臺北時間）起算 `max_claim_days` 天，期滿隔日 00:00；例如 11/24 登記、30 天 → 12/25 00:00） |
 | `ItemDetail` | `ItemSummary` 加上 `description`、`location_description` |
-| `AuthorityItemDetail` | `ItemDetail` 加上 `status_history`（`StatusHistoryEntry[]`）、`reclaimed`（`ReclaimedInfo`，未領回為 `null`）、`listings`（`ListingRef[]`）、`preserve_deadline`（計算：`record_time + max_preserve_days`，沒有 `SELL_RULE` 紀錄的類別為 `null`） |
+| `AuthorityItemDetail` | `ItemDetail` 加上 `status_history`（`StatusHistoryEntry[]`）、`reclaimed`（`ReclaimedInfo`，未領回為 `null`）、`listings`（`ListingRef[]`）、`preserve_deadline`（計算：`claim_deadline + max_preserve_days`，沒有 `SELL_RULE` 紀錄的類別為 `null`） |
 | `StatusHistoryEntry` | `status`、`last_update_time` |
 | `ReclaimedInfo` | `claimant_user_id`（以認領碼連結的會員，未連結為 `null`）、`claimant_student_id`、`claimant_name`、`claimant_phone_number`、`claimant_id_last4`、`reclaimed_time` |
 | `ListingRef` | `session_id`、`start_time`、`end_time`、`selling_name`、`price` |
@@ -545,7 +545,7 @@ SELECT COUNT(*) FROM (
 2. 確認場次進行中、物品上架在此場次，再依「物品的販售狀態」重新判斷物品狀態，須為 `selling`；不符時回 `409 ITEM_ALREADY_RESERVED`（或場次未開始、已結束的 `422`）。先重新判斷是因為排程 `start_sessions` 每分鐘執行，場次剛開始時物品可能仍是 `pending_sale`。
 3. INSERT `SALES`，物品轉為 `pending_payment`，commit 後釋放鎖。
 
-後到的請求在步驟 1 等到鎖之後，會讀到已更新的 `pending_payment`，因此收到 `409`。`sales` 建有 partial unique index `sales_one_active_per_item`（`docs/index-proposal.md`）時，它是 DB 層的最後防線：INSERT 撞到此 index 同樣回 `409 ITEM_ALREADY_RESERVED`。取消預約同樣先鎖住物品，再改交易狀態並重新判斷物品狀態。鎖定的單位是物品而非 `(item_id, session_id)`，所以物品同時上架在多個場次時一樣只有一人成功。`GET /api/sessions/{id}` 與商品詳情每次回傳當下的 `availability`；前端可在收到 `409` 後重新取得，或定時 polling 更新畫面。
+後到的請求在步驟 1 等到鎖之後，會讀到已更新的 `pending_payment`，因此收到 `409`。`sales` 另建有 partial unique index `sales_one_active_per_item`（`item_id`，`status IN ('pending_payment', 'completed')`，`db/schema.sql`），作為 DB 層的最後防線：即使應用層漏掉 row lock，第二筆有效交易的 INSERT 也會被擋下，同樣回 `409 ITEM_ALREADY_RESERVED`。取消預約同樣先鎖住物品，再改交易狀態並重新判斷物品狀態。鎖定的單位是物品而非 `(item_id, session_id)`，所以物品同時上架在多個場次時一樣只有一人成功。`GET /api/sessions/{id}` 與商品詳情每次回傳當下的 `availability`；前端可在收到 `409` 後重新取得，或定時 polling 更新畫面。
 
 ## 7. Authority 管理
 
@@ -560,6 +560,7 @@ SELECT COUNT(*) FROM (
 | GET | `/api/authority/items/{item_id}` | 物品管理詳情頁：物品資訊、狀態歷程、領回紀錄、上架紀錄 | — | `AuthorityItemDetail` |
 | PUT | `/api/authority/items/{item_id}` | 物品管理詳情頁：修改物品資料 | 同 `POST`（僅 `claiming` 時允許） | `AuthorityItemDetail` |
 | POST | `/api/authority/items/{item_id}/reclaim` | 認領登記：登錄領回者資料，物品轉為 `reclaimed` | 見下方範例 | `AuthorityItemDetail` |
+| POST | `/api/authority/items/{item_id}/send-to-disposal` | 逾期待處理頁：決定不販售，`overdue_pending` → `waiting_disposal`（僅 `overdue_action = pending` 的類別） | — | `AuthorityItemDetail` |
 | POST | `/api/authority/items/{item_id}/dispose` | 待處置清單：登記已完成處置，`waiting_disposal` → `disposed` | — | `AuthorityItemDetail` |
 
 新登錄物品的 `current_status` 為 `claiming`，成功時回 `201`。`record_time` 為現在，`authority_id` 取自登入者，不由前端傳。`found_time` 不得晚於現在，否則回 `422 VALIDATION_FAILED`。
@@ -572,9 +573,12 @@ SELECT COUNT(*) FROM (
 | --- | --- |
 | 修改物品資料（`PUT`） | `claiming` |
 | 登記領回（`reclaim`） | `claiming` |
+| 決定不販售（`send-to-disposal`） | `overdue_pending` |
 | 登記處置（`dispose`） | `waiting_disposal` |
 
 超過招領期限（`overdue_pending` 之後）即不可登記領回。每件物品最多一筆 `ITEM_RECLAIMED`。
+
+`send-to-disposal` 只接受類別 `overdue_action = pending` 的物品，否則回 `422 ITEM_NOT_DISPOSABLE`；`sell` 類別的物品在保存期限到期時由排程 `overdue_items` 轉為 `waiting_disposal`。已上架（`pending_sale`、`selling`）或已有有效交易的物品不是 `overdue_pending`，須先下架才能選擇不販售。檢查順序為物品權限（`404`、`403`）、狀態（`409`）、類別（`422`）。
 
 ```json
 // POST /api/authority/items
@@ -614,12 +618,14 @@ SELECT COUNT(*) FROM (
 | --- | --- | --- | --- | --- |
 | GET | `/api/authority/overdue` | 拍賣會頁：逾期物品（自己保管、狀態為 `overdue_pending`、`pending_sale`、`selling`） | `?list=sellable` | `OverdueItem[]`（分頁） |
 | GET | `/api/authority/overdue` | 場次管理頁：可加入此場次的逾期物品 | `?list=sellable&session_id=` | `OverdueItem[]`（分頁） |
+| GET | `/api/authority/overdue` | 逾期待處理頁：尚未安排販售、也未決定處置的物品（`overdue_pending`） | `?list=overdue_pending` | `OverdueItem[]`（分頁） |
 | GET | `/api/authority/overdue` | 待處置頁：待處置的物品（`waiting_disposal`） | `?list=disposal` | `DisposalItem[]`（分頁） |
 
-- `list` 必填，只接受 `sellable`、`disposal`，否則回 `422 VALIDATION_FAILED`。
-- `session_id` 只用於 `list=sellable`，`list=disposal` 時忽略。值去除前後空白後為空字串時視為未指定；場次不存在回 `404 NOT_FOUND`，不是自己的場次回 `403 FORBIDDEN`。
+- `list` 必填，只接受 `sellable`、`overdue_pending`、`disposal`，否則回 `422 VALIDATION_FAILED`。
+- `session_id` 只用於 `list=sellable`，其他清單忽略。值去除前後空白後為空字串時視為未指定；場次不存在回 `404 NOT_FOUND`，不是自己的場次回 `403 FORBIDDEN`。
 - `?list=sellable` 包含類別不可販售的物品，前端以 `overdue_action` 判斷是否顯示「加入場次」；依 `preserve_deadline` 由近到遠排序，沒有 `preserve_deadline` 的排最後。
-- 帶 `session_id` 時只列出可加入該場次的物品：類別 `overdue_action = sell`、尚未上架在此場次，且 `preserve_deadline` 晚於該場次的 `start_time`。
+- 帶 `session_id` 時只列出可加入該場次的物品：類別 `overdue_action` 為 `sell` 或 `pending`、尚未上架在此場次，且 `preserve_deadline` 晚於該場次的 `start_time`。
+- `?list=overdue_pending` 列出自己保管、狀態為 `overdue_pending` 的物品，排序同 `sellable`。前端依 `overdue_action` 提供操作：`sell` 可加入場次；`pending` 可加入場次，或以 `POST /api/authority/items/{item_id}/send-to-disposal` 決定不販售（7.1）。加入場次即依一般上架流程轉為 `pending_sale`（7.3）。
 - `?list=disposal` 依 `waiting_since` 由早到晚排序。
 
 ### 7.3 販售場次與上架
@@ -647,7 +653,7 @@ SELECT COUNT(*) FROM (
 
 - 物品由目前登入的 Authority 保管，否則回 `403`。
 - 物品的 `current_status` 為 `overdue_pending`、`pending_sale` 或 `selling`，否則回 `409 INVALID_ITEM_STATUS`。
-- 物品類別的 `overdue_action` 為 `sell`，否則回 `422 ITEM_NOT_SELLABLE`。
+- 物品類別的 `overdue_action` 為 `sell` 或 `pending`，否則回 `422 ITEM_NOT_SELLABLE`。
 - 場次尚未開始，否則回 `409 SESSION_LOCKED`。
 - 物品尚未上架在此場次，否則回 `409 ALREADY_LISTED`。
 - 場次的 `start_time` 早於物品的 `preserve_deadline`，否則回 `422 PRESERVE_DEADLINE_PASSED`。
@@ -718,16 +724,16 @@ SELECT COUNT(*) FROM (
 - 列表沿用公開的 `GET /api/buildings`、`GET /api/types`。
 - `building_id` 由 Admin 指定（`BD` 加 3 位數字，或 `BDA`、`BDB` 加 2 位數字），重複時回 `422 VALIDATION_FAILED`。`type_id` 由後端依流水號產生。
 - 不提供刪除：`item`、`authorities` 對 `building` 與 `type` 的 FK 為 RESTRICT，且歷史物品必須保留類別與拾獲地點。
-- `max_preserve_days` 為 `null` 時刪除該類別的 `SELL_RULE` 紀錄，有值時新增或更新。`overdue_action = sell` 時 `max_preserve_days` 必填，否則回 `422 VALIDATION_FAILED`。
-- `max_preserve_days` 不為 `null` 時須大於或等於 `max_claim_days`，否則回 `422 VALIDATION_FAILED`。兩個欄位分屬 `type` 與 `sell_rule`，無法以 CHECK 表達，由後端在同一個 transaction 內驗證。
-- `type.name` 重複時回 `422 VALIDATION_FAILED`。名稱重複與天數規則不符同時發生時，`errors` 一次列出。
+- `max_preserve_days` 為 `null` 時刪除該類別的 `SELL_RULE` 紀錄，有值時新增或更新。`overdue_action` 為 `sell` 或 `pending` 時 `max_preserve_days` 必填，否則回 `422 VALIDATION_FAILED`。兩個欄位分屬 `type` 與 `sell_rule`，無法以 CHECK 表達，由後端在同一個 transaction 內驗證。
+- `max_preserve_days` 是招領期限結束後還可保留、安排販售的天數（`preserve_deadline = claim_deadline + max_preserve_days`），不需大於或等於 `max_claim_days`。
+- `type.name` 重複時回 `422 VALIDATION_FAILED`。名稱重複與缺少 `max_preserve_days` 同時發生時，`errors` 一次列出。
 - `max_claim_days`、`max_preserve_days` 為 1～3650 的整數；`overdue_action` 為 `discard`、`sell`、`pending`、`donate`、`return_to_bank`、`send_to_police` 之一。`name`、`department` 去除前後空白後不可為空；建築物 `name` 最多 100 字、`department` 最多 20 字，類別 `name` 最多 50 字。
 - `POST` 成功回 `201`；`PUT` 的 `building_id`、`type_id` 不存在時回 `404 NOT_FOUND`。
 - 規則修改後，`claim_deadline`、`preserve_deadline` 依新規則計算，之後的排程依新規則處理尚未完成的物品；已是 `reclaimed`、`sold`、`disposed` 的物品不受影響，已轉出 `claiming` 的物品不會因期限延長而回到 `claiming`。
 - 修改規則時不檢查該類別已在逾期流程中的物品，修改一律生效，影響如下：
   - `max_preserve_days` 改為 `null`：該類別的物品沒有 `preserve_deadline`，`overdue_pending` 的物品不再自動轉為 `waiting_disposal`。
   - `max_preserve_days` 縮短：已上架的物品留在原場次，即使場次的 `start_time` 晚於新的 `preserve_deadline`；新上架與修改場次時間仍依新期限檢查（7.2）。
-  - `overdue_action` 由 `sell` 改為其他值：已上架的物品留在場次中，仍可預約與購買；之後不能再上架此類別的物品。
+  - `overdue_action` 由 `sell` 或 `pending` 改為其他值：已上架的物品留在場次中，仍可預約與購買；之後不能再上架此類別的物品。
 
 ### 8.3 跨單位查詢
 
@@ -785,12 +791,12 @@ SELECT COUNT(*) FROM (
 - 上架時已要求場次在 `preserve_deadline` 之前開始（7.3），因此 `overdue_items` 不處理 `pending_sale`、`selling` 的物品，由 `end_sessions` 在最後一個場次結束時判斷。
 - `overdue_items` 處理超過 `claim_deadline` 的 `claiming` 物品時，依類別的 `overdue_action`：
 
-  | `overdue_action` | 未超過 `preserve_deadline` | 已超過 `preserve_deadline` |
-  | --- | --- | --- |
-  | `sell`、`pending` | `overdue_pending` | `waiting_disposal` |
-  | `discard`、`donate`、`return_to_bank`、`send_to_police` | `waiting_disposal` | `waiting_disposal` |
+  | `overdue_action` | 轉為 |
+  | --- | --- |
+  | `sell`、`pending` | `overdue_pending` |
+  | `discard`、`donate`、`return_to_bank`、`send_to_police` | `waiting_disposal` |
 
-  類別沒有 `SELL_RULE` 時視為沒有保存期限。已超過 `preserve_deadline` 的物品直接轉 `waiting_disposal`，狀態歷程只多一筆。`overdue_items` 與販售排程相同，逐件鎖住物品、重新確認後才更新。
+  `sell`、`pending` 的物品一律先轉 `overdue_pending`，由 Authority 在逾期待處理頁安排販售或決定不販售（7.2）。`preserve_deadline` 晚於 `claim_deadline`，正常情況下物品轉為 `overdue_pending` 時尚未超過保存期限；排程停止多日後補執行時，已超過 `preserve_deadline` 的物品在同一次執行內再轉為 `waiting_disposal`，狀態歷程依序新增兩筆。類別沒有 `SELL_RULE` 時視為沒有保存期限。`overdue_items` 與販售排程相同，逐件鎖住物品、重新確認後才更新。
 - `expire_tracks` 的 `expires_at`、`overdue_items` 的 `claim_deadline` 與 `preserve_deadline`，與目前時間相同即算超過。`notify_tracks` 的比對條件見第 5 節「追蹤條件的比對」。
 - 寄信：設定 `SMTP_HOST` 等環境變數時寄出，未設定時只把信件內容寫入後端 log。
 - 5 個分析 SQL：資料分析師不需登入，不提供 API，於報告與 demo 中直接執行。

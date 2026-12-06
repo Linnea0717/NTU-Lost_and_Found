@@ -1,6 +1,6 @@
 # 逾期待處理物品流程決策
 
-> 狀態：已決定，待實作  
+> 狀態：已實作（2026-12-05）  
 > 本文件記錄逾期物品處理流程及保存期限的確定修正，供後端、前端與文件同步更新。
 
 ## 背景
@@ -118,3 +118,40 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
      - (a) 加 index，對照組在自己的 transaction 內暫時 `DROP INDEX`，結束時 rollback；報告 3.4 一併說明 row lock 與 index 兩道防線。
      - (b) 不加 index，只靠 `FOR UPDATE`。
    - 決定後由 DB 端加進 `db/schema.sql`。
+
+## 後端的處理（2026-12-05）
+
+1. **認領期限**：統一採 `Schema.md` 2.2 的算法，從登記日（臺北時間）隔天起算 `max_claim_days` 天，期滿隔日 00:00 到期，與追蹤的 `expires_at` 相同。保存期限 = 此認領期限 + `max_preserve_days` 天。`api.md` 的 `claim_deadline`、`preserve_deadline` 已同步。
+2. **整合測試**：7 個測試已依新的 seed 資料更新；`test_sellable_list` 改用測試建立的 `pending` 物品。
+3. **`sales_one_active_per_item`**：已加入 `db/schema.sql`。併行展示的對照組不刪除 index，改為展示兩道防線：
+   - 沒有 `FOR UPDATE` 時，第二人同樣讀到 `selling` 而通過應用層的檢查，INSERT 被 index 擋下。
+   - 有 `FOR UPDATE` 時，第二人在讀取物品時等待，讀到 `pending_payment` 後放棄。
+   - 兩種情況 DB 中都只有一筆有效交易。Supabase 上的資料庫需要另外執行此 `CREATE UNIQUE INDEX`。
+4. **Authority 的操作**：
+   - 逾期待處理頁使用 `GET /api/authority/overdue?list=overdue_pending`。
+   - 不販售使用 `POST /api/authority/items/{item_id}/send-to-disposal`，只接受 `overdue_action = pending` 且狀態為 `overdue_pending` 的物品；`sell` 類別等保存期限到期，由排程轉 `waiting_disposal`。
+   - `pending` 類別的物品可以上架，條件與 `sell` 相同。
+5. **類別規則**：`overdue_action` 為 `sell` 或 `pending` 時 `max_preserve_days` 必填；不再要求 `max_preserve_days` 大於或等於 `max_claim_days`。
+
+## 待前端處理（2026-12-06）
+
+前端（`frontend/js/authority.js`、`admin.js`、`core.js`）在後端修改前完成，仍是舊規則。後端 API 已就緒，以下需要前端配合修改：
+
+1. **逾期待處理頁沒有操作**（`authority.js` 的 `aPending`）
+   - 說明文字寫「這類物品不能上架販售」，與本決策不符。
+   - 目前取 `?list=sellable` 的全部物品後在前端篩選，可改用 `GET /api/authority/overdue?list=overdue_pending`。這支 API 直接回傳 `overdue_pending` 的物品並在後端分頁，`sell` 類也包含在內，要不要一起列出由前端決定。
+   - `pending` 物品要提供兩個操作：
+     - **安排販售**：沿用 `listModal` 加入場次。
+     - **不販售**：呼叫 `POST /api/authority/items/{item_id}/send-to-disposal`，成功後物品轉 `waiting_disposal`。只接受 `pending` 類，`sell` 類會回 `422 ITEM_NOT_DISPOSABLE`。
+2. **拍賣會頁與場次頁只讓 `sell` 上架**（`authority.js`）
+   - `aSessions` 用 `overdue_action === 'sell'` 篩選，`pending` 物品不會出現。
+   - `overdueCard` 對非 `sell` 的物品顯示「此類別不可上架」。場次頁的 `?list=sellable&session_id=` 已會回傳 `pending` 物品，但卡片上沒有「加入場次」按鈕。
+   - 兩處都改成 `sell` 或 `pending` 可上架。
+3. **管理員的保存天數設定擋掉合法的值**（`admin.js` 的 `adRules`）
+   - 頁面說明寫「可販售類別自登記日起算」，應改為「從認領期限結束後起算」。
+   - 輸入的天數小於招領天數時，前端會跳出「最長保存天數不應小於招領天數」並還原輸入值。後端已取消這個限制；目前衣物、水壺、圖書等類別的保存天數本來就是 60 天，小於招領的 180 天，因此管理員無法修改這些類別。
+   - 第 33 行註解的「小於招領天數時 422」也要刪掉。
+4. **待丟棄頁的「逾期處理」欄位**（`authority.js` 的待丟棄頁）
+   - 不是 `sell` 的物品一律顯示「類別規定」加上處理方式。`pending` 物品因此顯示「類別規定待定」。
+   - `pending` 物品進入待丟棄只有兩種原因：管理員選擇不販售，或超過保存期限。建議分別顯示「管理員決定不販售」與「超過保存期限」。
+   - `DisposalItem` 目前沒有 `preserve_deadline`，前端無法分辨是哪一種原因。需要後端在 `DisposalItem` 加上 `preserve_deadline`：`waiting_since` 早於 `preserve_deadline` 就是管理員不販售。若後端不加，前端只能統一顯示「待定」。

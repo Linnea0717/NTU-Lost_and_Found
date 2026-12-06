@@ -31,11 +31,14 @@ STARTED_SESSION = "SESSION49001"  # USER0049，進行中
 SEED_SELLING_ITEM = "ITEM1201291"  # USER0049、selling，上架在 SESSION49001
 
 SELLABLE_TYPE = "TYPE18"  # 雨傘：sell，保存 180 天
-SHORT_PRESERVE_TYPE = "TYPE17"  # 水壺、水杯：sell，保存 60 天
+SHORT_PRESERVE_TYPE = "TYPE17"  # 水壺、水杯：sell，招領 180 天、保存 60 天
 PENDING_TYPE = "TYPE23"  # 其他：pending，保存 180 天
 DISCARD_TYPE = "TYPE08"  # 影印卡、悠遊卡：discard，沒有 sell_rule
 
 DAY = timedelta(days=1)
+# 現在登錄的 SHORT_PRESERVE_TYPE 物品，保存期限為登記日 + 181 + 60 天的 00:00；
+# 此時間之後開始的場次一定晚於保存期限
+AFTER_SHORT_PRESERVE = (180 + 1 + 60 + 1) * DAY
 
 # 直接寫入 DB 的場次編號：低於匯入資料的 SESSION49001，不影響 API 依最大流水號產生的編號
 DIRECT_SESSION_IDS = (f"SESSION{n}" for n in itertools.count(40001))
@@ -335,10 +338,10 @@ def test_update_session_cannot_start_after_listed_items_preserve_deadline(
     client: TestClient, owner: dict[str, str], created: Created
 ) -> None:
     session_id = create_session(client, owner, created)["session_id"]
-    item_id = create_item(client, owner, created, type_id=SHORT_PRESERVE_TYPE)  # 保存 60 天
+    item_id = create_item(client, owner, created, type_id=SHORT_PRESERVE_TYPE)
     assert list_item(client, owner, session_id, item_id).status_code == 201
 
-    start = datetime.now(TAIPEI) + 61 * DAY
+    start = datetime.now(TAIPEI) + AFTER_SHORT_PRESERVE
     res = client.put(
         f"/api/authority/sessions/{session_id}",
         headers=owner,
@@ -366,7 +369,7 @@ def test_started_session_is_locked(
     ]  # fmt: skip
     for res in responses:
         assert_error(res, 409, "SESSION_LOCKED")
-    assert get_data(client, path, owner)["item_count"] == 9
+    assert get_data(client, path, owner)["item_count"] == 8
     assert current_status(test_db, item_id) == "overdue_pending"
 
 
@@ -429,17 +432,28 @@ def test_list_item_rejections(client: TestClient, owner: dict[str, str], created
     waiting = create_item(client, owner, created, status="waiting_disposal")
     assert_error(list_item(client, owner, session_id, waiting), 409, "INVALID_ITEM_STATUS")
 
-    pending_type = create_item(client, owner, created, type_id=PENDING_TYPE)
-    assert_error(list_item(client, owner, session_id, pending_type), 422, "ITEM_NOT_SELLABLE")
+    discard_type = create_item(client, owner, created, type_id=DISCARD_TYPE)
+    assert_error(list_item(client, owner, session_id, discard_type), 422, "ITEM_NOT_SELLABLE")
 
     listed = create_item(client, owner, created)
     assert list_item(client, owner, session_id, listed).status_code == 201
     assert_error(list_item(client, owner, session_id, listed), 409, "ALREADY_LISTED")
 
-    # 保存 60 天，場次在 61 天後開始
-    late = create_session(client, owner, created, starts_in=61 * DAY)["session_id"]
+    # 場次在保存期限之後開始
+    late = create_session(client, owner, created, starts_in=AFTER_SHORT_PRESERVE)["session_id"]
     short = create_item(client, owner, created, type_id=SHORT_PRESERVE_TYPE)
     assert_error(list_item(client, owner, late, short), 422, "PRESERVE_DEADLINE_PASSED")
+
+
+def test_list_pending_type_item(
+    client: TestClient, owner: dict[str, str], created: Created, test_db: psycopg.Connection[Any]
+) -> None:
+    """overdue_action = pending 的物品由 Authority 決定販售時，依一般上架流程轉 pending_sale。"""
+    session_id = create_session(client, owner, created)["session_id"]
+    item_id = create_item(client, owner, created, type_id=PENDING_TYPE)
+
+    assert list_item(client, owner, session_id, item_id).status_code == 201
+    assert current_status(test_db, item_id) == "pending_sale"
 
 
 def test_list_item_validates_fields(
@@ -515,9 +529,10 @@ def test_delist_after_preserve_deadline_waits_for_disposal(
     session_id = create_session(client, owner, created)["session_id"]
     item_id = create_item(client, owner, created)
     assert list_item(client, owner, session_id, item_id).status_code == 201
-    # 上架後保存期限才過（例如場次延後或資料修正）：record_time 往前移 200 天
+    # 上架後保存期限才過（例如場次延後或資料修正）：record_time 往前移 400 天
+    # （招領 180 天 + 保存 180 天之前）
     test_db.execute(
-        "UPDATE item SET record_time = record_time - INTERVAL '200 days' WHERE item_id = %s",
+        "UPDATE item SET record_time = record_time - INTERVAL '400 days' WHERE item_id = %s",
         (item_id,),
     )
     client.delete(f"/api/authority/sessions/{session_id}/items/{item_id}", headers=owner)
@@ -595,15 +610,17 @@ def test_authority_detail_includes_items_reserved_elsewhere(
 
 # ---------- 逾期處理清單 ----------
 
-# USER0049 的 overdue_pending、pending_sale、selling 物品，依 preserve_deadline 由近到遠（同時以 item_id）
+# USER0049 的 overdue_pending、pending_sale、selling 物品，依 preserve_deadline 由近到遠（同時以 item_id）。
+# 測試建立的物品保存期限在一年後，排在這些物品之後
 SEED_SELLABLE = [
-    "ITEM1900447", "ITEM1900443", "ITEM1900439", "ITEM1900438", "ITEM1201293",
-    "ITEM1900436", "ITEM1201291", "ITEM1201292", "ITEM2302210",
+    "ITEM1900607", "ITEM1900443", "ITEM1900439", "ITEM1900440", "ITEM1900438",
+    "ITEM1201293", "ITEM1201294", "ITEM1900436", "ITEM1201291", "ITEM1201292",
 ]  # fmt: skip
 
 
 def test_sellable_list(client: TestClient, owner: dict[str, str], created: Created) -> None:
     sellable = create_item(client, owner, created)
+    pending_type = create_item(client, owner, created, type_id=PENDING_TYPE)
     no_deadline = create_item(client, owner, created, type_id=DISCARD_TYPE)
     create_item(client, owner, created, status="claiming")
 
@@ -613,7 +630,7 @@ def test_sellable_list(client: TestClient, owner: dict[str, str], created: Creat
     assert res.status_code == 200, res.json()
     items = res.json()["data"]
     ids = [i["item_id"] for i in items]
-    # 匯入資料的保存期限都已過，排在前面；沒有保存期限的排最後
+    # 沒有保存期限的排最後
     assert ids[: len(SEED_SELLABLE)] == SEED_SELLABLE
     assert ids[-1] == no_deadline
     assert sellable in ids
@@ -622,7 +639,8 @@ def test_sellable_list(client: TestClient, owner: dict[str, str], created: Creat
     by_id = {i["item_id"]: i for i in items}
     seed = by_id[SEED_SELLING_ITEM]
     assert seed["overdue_action"] == "sell"
-    assert seed["preserve_deadline"] == "2026-07-28T00:00:00+08:00"
+    # 招領期限 2026-07-29 + TYPE12 保存 180 天
+    assert seed["preserve_deadline"] == "2027-01-25T00:00:00+08:00"
     assert seed["active_sessions"] == [
         {
             "session_id": STARTED_SESSION,
@@ -630,7 +648,8 @@ def test_sellable_list(client: TestClient, owner: dict[str, str], created: Creat
             "end_time": "2026-12-06T23:59:59+08:00",
         }
     ]
-    assert by_id["ITEM2302210"]["overdue_action"] == "pending"  # 不可販售的類別也列出
+    assert by_id[pending_type]["overdue_action"] == "pending"
+    assert by_id[no_deadline]["overdue_action"] == "discard"  # 不可販售的類別也列出
     assert by_id[no_deadline]["preserve_deadline"] is None
     assert by_id[no_deadline]["active_sessions"] == []
     assert seed["claim_deadline"] is not None and seed["authority"] == OWNER_REF
@@ -639,30 +658,57 @@ def test_sellable_list(client: TestClient, owner: dict[str, str], created: Creat
 def test_sellable_list_for_session(
     client: TestClient, owner: dict[str, str], created: Created
 ) -> None:
-    session_id = create_session(client, owner, created)["session_id"]
+    session = create_session(client, owner, created)
+    session_id = session["session_id"]
     candidate = create_item(client, owner, created)
     listed = create_item(client, owner, created)
     assert list_item(client, owner, session_id, listed).status_code == 201
     pending_type = create_item(client, owner, created, type_id=PENDING_TYPE)
+    discard_type = create_item(client, owner, created, type_id=DISCARD_TYPE)
 
-    late = create_session(client, owner, created, starts_in=61 * DAY)["session_id"]
+    late = create_session(client, owner, created, starts_in=AFTER_SHORT_PRESERVE)["session_id"]
     short = create_item(client, owner, created, type_id=SHORT_PRESERVE_TYPE)
 
-    def ids_for(sid: str) -> list[str]:
-        items = get_data(
+    def items_for(sid: str) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = get_data(
             client, "/api/authority/overdue", owner, list="sellable", session_id=sid, page_size=100
         )
-        return [i["item_id"] for i in items]
+        return items
 
-    # 匯入資料的物品保存期限都已過，只剩測試建立的物品；TYPE23 不可販售、listed 已在此場次
-    ids = ids_for(session_id)
-    assert set(ids) <= set(created.items)
-    assert candidate in ids and short in ids
-    assert listed not in ids
-    assert pending_type not in ids
+    items = items_for(session_id)
+    ids = [i["item_id"] for i in items]
+    # 只列 sell、pending 類別，且保存期限晚於場次開始
+    for item in items:
+        assert item["overdue_action"] in {"sell", "pending"}
+        assert item["preserve_deadline"] > session["start_time"]
+    assert candidate in ids and short in ids and pending_type in ids
+    assert listed not in ids  # 已在此場次
+    assert discard_type not in ids
+    assert "ITEM1900607" not in ids  # 匯入資料：保存期限 2026-11-09 已過
     # 場次在保存期限之後才開始
-    assert short not in ids_for(late)
-    assert candidate in ids_for(late)
+    late_ids = [i["item_id"] for i in items_for(late)]
+    assert short not in late_ids
+    assert candidate in late_ids
+
+
+def test_overdue_pending_list(client: TestClient, owner: dict[str, str], created: Created) -> None:
+    """逾期待處理頁：只列自己保管、狀態為 overdue_pending 的物品（含不可販售的類別）。"""
+    session_id = create_session(client, owner, created)["session_id"]
+    waiting = create_item(client, owner, created, type_id=PENDING_TYPE)
+    listed = create_item(client, owner, created)
+    assert list_item(client, owner, session_id, listed).status_code == 201
+
+    items = get_data(
+        client, "/api/authority/overdue", owner, list="overdue_pending", page_size=100
+    )
+    ids = [i["item_id"] for i in items]
+    assert {i["current_status"] for i in items} == {"overdue_pending"}
+    assert {i["authority"]["user_id"] for i in items} == {OWNER_ID}
+    # 匯入資料的 3 件依保存期限排在前面
+    assert ids[:3] == ["ITEM1900440", "ITEM1201294", "ITEM1900436"]
+    assert waiting in ids
+    assert listed not in ids  # 已上架，狀態為 pending_sale
+    assert {i["item_id"]: i for i in items}[waiting]["overdue_action"] == "pending"
 
 
 def test_sellable_list_for_unknown_or_foreign_session(
@@ -680,15 +726,15 @@ def test_sellable_list_for_unknown_or_foreign_session(
 
 def test_disposal_list(client: TestClient, owner: dict[str, str]) -> None:
     items = get_data(client, "/api/authority/overdue", owner, list="disposal")
-    # 匯入資料的 4 件在前；本模組其他測試轉為 waiting_disposal 的物品時間較晚，排在後面
+    # 匯入資料在前；本模組其他測試轉為 waiting_disposal 的物品時間較晚，排在後面
     assert [(i["item_id"], i["waiting_since"]) for i in items[:4]] == [
+        ("ITEM1900447", "2026-10-08T00:00:00+08:00"),
+        ("ITEM1900445", "2026-11-08T00:00:00+08:00"),
         ("ITEM0800362", "2026-11-10T00:00:00+08:00"),
         ("ITEM0800358", "2026-11-15T00:00:00+08:00"),
-        ("ITEM2302202", "2026-11-16T12:11:00+08:00"),
-        ("ITEM2302204", "2026-11-17T14:12:00+08:00"),
     ]
     assert {i["current_status"] for i in items} == {"waiting_disposal"}
-    assert items[0]["overdue_action"] == "discard"
+    assert [i["overdue_action"] for i in items[:4]] == ["sell", "sell", "discard", "discard"]
     assert "preserve_deadline" not in items[0]
 
 

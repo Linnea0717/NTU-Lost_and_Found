@@ -201,7 +201,7 @@ const PUBLIC_NAV = [['','首頁'],['map','依地點搜尋'],['types','依類別�
 const NAV = {
   guest:     PUBLIC_NAV,
   member:    [...PUBLIC_NAV, ['m/tracks','失物追蹤'], ['m/orders','我的預約']],
-  authority: [['','首頁'],['a/items','拾獲物管理'],['a/sessions','拍賣會'],['a/sales','交易'],['a/discard','待丟棄']],
+  authority: [['','首頁'],['a/items','拾獲物管理'],['a/sessions','拍賣會'],['a/sales','交易'],['a/pending','逾期待處理'],['a/discard','待丟棄']],
   admin:     [['','首頁'],['ad/dash','管理總覽'],['ad/rules','保存天數'],['ad/users','使用者管理']],
 };
 const ROLE_LABEL = {member:'Member', authority:'Authority', admin:'Admin'};
@@ -219,6 +219,7 @@ const NAV_ICON = {
   box:'<path d="M4 8 12 4l8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>',
   receipt:'<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9 8.5h6M9 12h6M9 15.5h3"/>',
   clock:'<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+  hourglass:'<path d="M7 3.5h10M7 20.5h10M8 3.5c0 4.5 8 4.5 8 8.5s-8 4-8 8.5M16 3.5c0 4.5-8 4.5-8 8.5"/>',
   trash:'<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   users:'<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><circle cx="16.5" cy="9.5" r="2.4"/><path d="M15.5 14.6c2.6-.3 5 1.4 5 4.4"/>',
   building:'<path d="M4 20.5h16M6 20.5V9l6-4.5L18 9v11.5"/><path d="M9.5 20.5v-5h5v5M9.5 11.5h1M13.5 11.5h1"/>',
@@ -226,7 +227,7 @@ const NAV_ICON = {
   login:'<path d="M14 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-4"/><path d="M4.5 12h10M11 8.5 14.5 12 11 15.5"/>',
   logout:'<path d="M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4"/><path d="M19.5 12h-10M16 8.5l3.5 3.5-3.5 3.5"/>',
 };
-const ICON_OF = {'ad/dash':'dash','a/items':'box','a/sales':'receipt','a/sessions':'sessions','a/discard':'trash','ad/users':'users','ad/rules':'rules'};
+const ICON_OF = {'ad/dash':'dash','a/items':'box','a/sales':'receipt','a/sessions':'sessions','a/discard':'trash','a/pending':'hourglass','ad/users':'users','ad/rules':'rules'};
 const navIcon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[ICON_OF[k]||k]||''}</svg>`;
 
 function renderChrome(parts){
@@ -271,7 +272,7 @@ async function render(){
       case 'sessions': html = await pageSessions(); break;
       case 'session': html = await (p2 ? pageListing(p1, p2) : pageSession(p1)); break;
       case 'm': html = await guard('member', ()=>({profile:()=>mProfile(q), tracks:()=>mTracks(q), orders:()=>mOrders(q)}[p1]||(()=>mProfile(q)))()); break;
-      case 'a': html = await guard('authority', ()=>p1==='session' ? aSession(p2) : p1==='item' ? aItem(p2) : ({profile:pageMyProfile, items:()=>aItems(q), sales:()=>aSales(q), sessions:()=>aSessions(q), discard:()=>aDiscard(q)}[p1]||(()=>aItems(q)))()); break;
+      case 'a': html = await guard('authority', ()=>p1==='session' ? aSession(p2) : p1==='item' ? aItem(p2) : ({profile:pageMyProfile, items:()=>aItems(q), sales:()=>aSales(q), sessions:()=>aSessions(q), discard:()=>aDiscard(q), pending:()=>aPending(q)}[p1]||(()=>aItems(q)))()); break;
       case 'ad': html = await guard('admin', ()=>({profile:pageMyProfile, dash:()=>adDash(q), rules:adRules, users:()=>adUsers(q)}[p1]||(()=>adDash(q)))()); break;
       default: html = `<div class="empty">找不到這個頁面。<a href="#/">回首頁</a></div>`;
     }

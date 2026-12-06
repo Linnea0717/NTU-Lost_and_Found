@@ -16,8 +16,9 @@
 
 物品與追蹤的三個排程：
 
-- overdue_items：超過 claim_deadline 的 claiming 物品依類別轉 overdue_pending 或 waiting_disposal，
-  超過 preserve_deadline 的 overdue_pending 物品轉 waiting_disposal；同樣逐件鎖住後重新檢查
+- overdue_items：超過 claim_deadline 的 claiming 物品依類別轉 overdue_pending（sell、pending）
+  或 waiting_disposal，超過 preserve_deadline 的 overdue_pending 物品轉 waiting_disposal；
+  同樣逐件鎖住後重新檢查
 - expire_tracks：超過 expires_at 的 active、paused 追蹤轉 expired
 - notify_tracks：比對 active 追蹤與過去 24 小時內新登記的物品，寫入 notification 後寄信
 """
@@ -159,27 +160,25 @@ OVERDUE_ITEMS = sql.SQL(
     """
 ).format(claim_deadline=CLAIM_DEADLINE, preserve_deadline=PRESERVE_DEADLINE, now=NOW)
 
-# 鎖住物品後重新確認：是否超過招領期限、類別的處理方式與保存期限
+# 鎖住物品後重新確認：是否超過招領期限，以及類別的處理方式
 OVERDUE_FACTS = sql.SQL(
     """
-    SELECT {claim_deadline} <= {now} AS claim_passed,
-           t.overdue_action,
-           {preserve_deadline} AS preserve_deadline,
-           {now} AS now
+    SELECT {claim_deadline} <= {now} AS claim_passed, t.overdue_action
     FROM item AS i
     JOIN type AS t ON t.type_id = i.type_id
-    LEFT JOIN sell_rule AS sr ON sr.type_id = i.type_id
     WHERE i.item_id = %(item_id)s
     """
-).format(claim_deadline=CLAIM_DEADLINE, preserve_deadline=PRESERVE_DEADLINE, now=NOW)
+).format(claim_deadline=CLAIM_DEADLINE, now=NOW)
 
 
 def overdue_items(now: datetime | None = None) -> int:
     """逐件鎖住候選物品並重新檢查，回傳狀態有變的件數。
 
-    claiming 物品依 decide_overdue_status() 一次轉到最後的狀態（已超過保存期限的 sell 物品
-    直接轉 waiting_disposal，歷程只多一筆）。overdue_pending 物品以 derive_sale_flow_status()
-    重新推導，與場次結束、取消交易的規則一致。等鎖期間被登記領回等操作改變狀態的物品不變更。
+    claiming 物品依 decide_overdue_status() 轉 overdue_pending 或 waiting_disposal。
+    overdue_pending 物品（含剛轉入的）以 derive_sale_flow_status() 重新推導，與場次結束、
+    取消交易的規則一致：排程停擺多日後補跑時，已超過保存期限的 sell、pending 物品在同一次
+    執行內先轉 overdue_pending、再轉 waiting_disposal，歷程兩筆都保留。
+    等鎖期間被登記領回等操作改變狀態的物品不變更。
     """
     with db.transaction() as cur:
         cur.execute(OVERDUE_ITEMS, {"now": now})
@@ -197,11 +196,11 @@ def overdue_items(now: datetime | None = None) -> int:
                 assert facts is not None
                 if not facts["claim_passed"]:  # 等鎖期間類別規則被修改，期限延長
                     continue
-                status = decide_overdue_status(
-                    facts["overdue_action"], facts["preserve_deadline"], facts["now"]
-                )
+                status = decide_overdue_status(facts["overdue_action"])
                 change_status(cur, item_id, status, at=now)
                 affected += 1
+                if status == "overdue_pending":
+                    derive_sale_flow_status(cur, item_id, now)
             elif item["current_status"] == "overdue_pending":
                 if derive_sale_flow_status(cur, item_id, now) != "overdue_pending":
                     affected += 1

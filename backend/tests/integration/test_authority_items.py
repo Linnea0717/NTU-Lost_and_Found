@@ -6,7 +6,7 @@
 """
 
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 import psycopg
@@ -109,6 +109,7 @@ def test_same_building_authority_cannot_touch_item(
         client.put(path, headers=neighbor, json=NEW_ITEM),
         client.post(f"{path}/reclaim", headers=neighbor, json=RECLAIM),
         client.post(f"{path}/dispose", headers=neighbor),
+        client.post(f"{path}/send-to-disposal", headers=neighbor),
     ]
     for res in responses:
         assert res.status_code == 403, res.json()
@@ -130,7 +131,7 @@ def test_list_only_includes_own_items_with_public_filters(
     res = client.get("/api/authority/items", headers=owner, params={"status": "selling"})
     assert res.status_code == 200
     body = res.json()
-    assert body["meta"]["total"] == 8
+    assert body["meta"]["total"] == 7
     assert {i["authority"]["user_id"] for i in body["data"]} == {OWNER_ID}
     assert {i["current_status"] for i in body["data"]} == {"selling"}
 
@@ -166,7 +167,7 @@ def test_detail_includes_history_listings_and_preserve_deadline(
         "found_floor": "1F",
         "authority": OWNER_REF,
         "current_status": "selling",
-        "claim_deadline": "2026-07-28T00:00:00+08:00",
+        "claim_deadline": "2026-07-29T00:00:00+08:00",
         "description": "白色行動電源(20000mAh)",
         "location_description": "總圖1F 影音聆賞席",
         "status_history": [
@@ -185,7 +186,7 @@ def test_detail_includes_history_listings_and_preserve_deadline(
                 "price": 200,
             }
         ],
-        "preserve_deadline": "2026-07-28T00:00:00+08:00",  # TYPE12 保存 180 天
+        "preserve_deadline": "2027-01-25T00:00:00+08:00",  # 招領期限 + TYPE12 保存 180 天
     }
 
 
@@ -213,6 +214,10 @@ def test_create_item(client: TestClient, owner: dict[str, str], created: list[st
 
     record_time = datetime.fromisoformat(data["record_time"])
     assert before - timedelta(seconds=5) <= record_time <= datetime.now(TAIPEI)
+    # 登記日（臺北）隔天起算 180 天，期滿隔日 00:00
+    claim_deadline = datetime.combine(
+        record_time.astimezone(TAIPEI).date() + timedelta(days=181), time(), TAIPEI
+    )
     # 編號為 ITEM + 類別編號 + 類別內流水號
     assert data["item_id"].startswith("ITEM18")
     assert len(data["item_id"]) == 11
@@ -227,13 +232,13 @@ def test_create_item(client: TestClient, owner: dict[str, str], created: list[st
         "found_floor": "3F",
         "authority": OWNER_REF,  # 取自登入者，忽略 body 的 authority_id
         "current_status": "claiming",
-        "claim_deadline": (record_time + timedelta(days=180)).isoformat(),
+        "claim_deadline": claim_deadline.isoformat(),
         "description": "握把有貼紙",
         "location_description": "自習區靠窗座位",
         "status_history": [{"status": "claiming", "last_update_time": data["record_time"]}],
         "reclaimed": None,
         "listings": [],
-        "preserve_deadline": (record_time + timedelta(days=180)).isoformat(),
+        "preserve_deadline": (claim_deadline + timedelta(days=180)).isoformat(),
     }
     assert detail(client, owner, data["item_id"]) == data
 
@@ -471,6 +476,60 @@ def test_reclaim_validates_fields(
         "reclaimed_time",
     }
     assert detail(client, owner, item["item_id"])["current_status"] == "claiming"
+
+
+# ---------- 逾期待處理：不販售 ----------
+
+
+def overdue_item(
+    client: TestClient, headers: dict[str, str], created: list[str], type_id: str
+) -> str:
+    item_id: str = create_item(client, headers, created, type_id=type_id)["item_id"]
+    with db.transaction() as cur:
+        change_status(cur, item_id, "overdue_pending")
+    return item_id
+
+
+def test_send_pending_type_item_to_disposal(
+    client: TestClient, owner: dict[str, str], created: list[str]
+) -> None:
+    item_id = overdue_item(client, owner, created, "TYPE23")  # 其他：pending
+
+    res = client.post(f"/api/authority/items/{item_id}/send-to-disposal", headers=owner)
+    assert res.status_code == 200, res.json()
+    data = res.json()["data"]
+    assert data["current_status"] == "waiting_disposal"
+    assert [h["status"] for h in data["status_history"]] == [
+        "claiming",
+        "overdue_pending",
+        "waiting_disposal",
+    ]
+
+
+def test_send_to_disposal_rejects_sell_type(
+    client: TestClient, owner: dict[str, str], created: list[str]
+) -> None:
+    """sell 類別不能手動處置，由排程在保存期限到期時轉 waiting_disposal。"""
+    item_id = overdue_item(client, owner, created, "TYPE18")
+
+    res = client.post(f"/api/authority/items/{item_id}/send-to-disposal", headers=owner)
+    assert res.status_code == 422
+    assert res.json()["code"] == "ITEM_NOT_DISPOSABLE"
+    assert detail(client, owner, item_id)["current_status"] == "overdue_pending"
+
+
+def test_send_to_disposal_rejects_other_statuses(
+    client: TestClient, owner: dict[str, str], created: list[str]
+) -> None:
+    """只接受 overdue_pending：招領中、已上架或已有交易的物品不能處置。"""
+    claiming = create_item(client, owner, created, type_id="TYPE23")["item_id"]
+    listed = overdue_item(client, owner, created, "TYPE23")
+    with db.transaction() as cur:
+        change_status(cur, listed, "pending_sale")
+    for item_id in (claiming, listed, SELLING_ITEM):
+        res = client.post(f"/api/authority/items/{item_id}/send-to-disposal", headers=owner)
+        assert res.status_code == 409
+        assert res.json()["code"] == "INVALID_ITEM_STATUS"
 
 
 # ---------- 登記處置 ----------
