@@ -155,3 +155,18 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
    - 不是 `sell` 的物品一律顯示「類別規定」加上處理方式。`pending` 物品因此顯示「類別規定待定」。
    - `pending` 物品進入待丟棄只有兩種原因：管理員選擇不販售，或超過保存期限。建議分別顯示「管理員決定不販售」與「超過保存期限」。
    - `DisposalItem` 目前沒有 `preserve_deadline`，前端無法分辨是哪一種原因。需要後端在 `DisposalItem` 加上 `preserve_deadline`：`waiting_since` 早於 `preserve_deadline` 就是管理員不販售。若後端不加，前端只能統一顯示「待定」。
+
+## 補上近半年的販售場次與交易（2026-12-06，DB 端）
+
+報告的「各種類物品賣掉的成效」原本只有 `SESSION49001` 一筆待付款交易，算不出結果，因此在 seed 資料補上 2026/06–10 已結束的場次（`data/build_sales_history.py`）：
+
+- 駐警隊（`USER0024`）、二活（`USER0012`）、計中（`USER0010`）共 7 場，ID 為 `SESSION00001`～`SESSION00007`；上架 93 件，交易 `SALE00001`～`SALE00058`（completed 53、expired 4、cancelled 1）。
+- 物品狀態照後端的推導規則：`overdue_pending → pending_sale → selling → pending_payment → sold`，沒賣掉的回到 `overdue_pending`。只改有上架的物品，其他資料不變。
+- `SESSION49001`、`SALE49001` 與總圖一樓服務台（`USER0049`）的物品都沒動。新 ID 都小於 49001，後端新增時取最大流水號 + 1，不會衝突。
+- 歷史商品沒有照片，`photo_url` 為 `NULL`。
+- `data/user_events.jsonl` 補上這些商品的 `view_listing`，原有的事件不變。
+
+**需要後端更新的整合測試**：以下 2 個測試寫死了 seed 的件數，其餘測試都通過。
+
+- `test_items.py::test_status_filter_matches_any_selected_status`：`128 + 30` 改為 `102 + 29`（`overdue_pending` 102 件、`waiting_disposal` 29 件）。
+- `test_sessions.py::test_session_list_is_paginated`：`USER0012` 多了 2 個已結束的場次，`"total": 5` 改為 `7`。

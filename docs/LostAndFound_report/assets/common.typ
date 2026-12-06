@@ -28,15 +28,10 @@
 }
 
 // Source code read from assets/code/, so the report shows exactly the code we ran
-#let code(name) = {
-  let body = raw(read("code/" + name), lang: "sql", block: true)
-  block(breakable: false, body)
-}
+// 程式碼可以跨頁；太長而自動換行的列只算一行，續行縮排對齊
+#let code(name, lang: "sql") = raw(read("code/" + name), lang: lang, block: true)
 
-#let js-code(name) = {
-  let body = raw(read("code/" + name), lang: "js", block: true)
-  block(breakable: false, body)
-}
+#let js-code(name) = code(name, lang: "js")
 
 // Bold sub-problem label, e.g. (a)
 #let sub(label) = block(above: 1.3em, below: 0.7em, sticky: true, text(weight: "bold", label))
