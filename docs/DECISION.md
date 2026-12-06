@@ -170,3 +170,17 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 
 - `test_items.py::test_status_filter_matches_any_selected_status`：`128 + 30` 改為 `102 + 29`（`overdue_pending` 102 件、`waiting_disposal` 29 件）。
 - `test_sessions.py::test_session_list_is_paginated`：`USER0012` 多了 2 個已結束的場次，`"total": 5` 改為 `7`。
+
+## SESSION49001 延長到 2027/1/6（2026-12-06，DB 端）
+
+為了 demo 時還能在這場購買，`SESSION49001` 的結束時間從 2026-12-06 23:59:59 改為 2027-01-06 23:59:59（臺北時間），其他欄位不變。
+
+- 後端規則只在上架時檢查場次開始時間早於保存期限，所以延長不影響已上架的 8 件商品。場次結束時沒賣掉、保存期限已過的商品，照原本的規則轉 `waiting_disposal`。
+- `user_events.jsonl` 不受影響：資料截止日 11/18 時這場本來就在進行中。
+
+**需要後端更新的整合測試**：以下測試寫死了原本的結束時間，`"2026-12-06T23:59:59+08:00"` 要改成 `"2027-01-06T23:59:59+08:00"`。
+
+- `test_sessions.py::test_seed_session_summary`
+- `test_authority_items.py::test_detail_includes_history_listings_and_preserve_deadline`
+- `test_authority_sessions.py::test_sellable_list`
+- `test_events.py` 的 `SEED_SESSION_END` 改成 `datetime(2027, 1, 6, 15, 59, 59, tzinfo=UTC)`，註解也一起改。目前還會通過，12/7 起會失敗。
