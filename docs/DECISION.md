@@ -163,7 +163,7 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 - 駐警隊（`USER0024`）、二活（`USER0012`）、計中（`USER0010`）共 7 場，ID 為 `SESSION00001`～`SESSION00007`；上架 93 件，交易 `SALE00001`～`SALE00058`（completed 53、expired 4、cancelled 1）。
 - 物品狀態照後端的推導規則：`overdue_pending → pending_sale → selling → pending_payment → sold`，沒賣掉的回到 `overdue_pending`。只改有上架的物品，其他資料不變。
 - `SESSION49001`、`SALE49001` 與總圖一樓服務台（`USER0049`）的物品都沒動。新 ID 都小於 49001，後端新增時取最大流水號 + 1，不會衝突。
-- 歷史商品沒有照片，`photo_url` 為 `NULL`。
+- 計中兩場（`SESSION00003`、`SESSION00007`，demo 用）的 8 件商品有照片，存在 R2，路徑和後端相同（`<場次>/<物品>.<副檔名>`）；其他歷史商品沒有照片，`photo_url` 為 `NULL`。
 - `data/user_events.jsonl` 補上這些商品的 `view_listing`，原有的事件不變。
 
 **需要後端更新的整合測試**：以下 2 個測試寫死了 seed 的件數，其餘測試都通過。
