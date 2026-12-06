@@ -66,17 +66,22 @@
 
 逾期物品上架販售時，多位會員可能在同一時間預約同一件物品，而同一件物品在任一時刻最多只能有一筆 `pending_payment` 或 `completed` 的交易。預約的邏輯是「物品仍是 `selling` 才寫入交易」，屬於典型的 check-then-act：若兩個 transaction 先後讀到 `selling`，再各自寫入交易，就會產生兩筆有效交易，物品被賣給兩個人。
 
-我們在預約的 transaction 一開始以 `FOR UPDATE` 鎖住該物品在 `ITEM` 中的列，完整流程如下：
-
-#code("reserve_transaction.sql")
-
-後到的請求在第 1 步等待，直到前一個 transaction commit 才取得鎖。READ COMMITTED 下每個陳述式讀取最新的已 commit 資料，因此它在第 3 步看到前一筆 `pending_payment` 交易，回傳 `409 ITEM_ALREADY_RESERVED`。第 3 步依交易、上架場次與保存期限重新判斷物品狀態，而不只看 `current_status`：場次剛開始時，排程可能尚未把物品從 `pending_sale` 轉為 `selling`，此時這一步會先把物品更新為 `selling` 再繼續預約。
+我們以兩道防線處理。第一道是 row lock：預約的 transaction（3.2 節「Member：搶購預約」）在第 1 步以 `FOR UPDATE` 鎖住該物品在 `ITEM` 中的列。後到的請求在第 1 步等待，直到前一個 transaction commit 才取得鎖。READ COMMITTED 下每個陳述式讀取最新的已 commit 資料，因此它在第 3 步看到前一筆 `pending_payment` 交易，回傳 `409 ITEM_ALREADY_RESERVED`。第 3 步依交易、上架場次與保存期限重新判斷物品狀態，而不只看 `current_status`：場次剛開始時，排程可能尚未把物品從 `pending_sale` 轉為 `selling`，此時這一步會先把物品更新為 `selling` 再繼續預約。
 
 *鎖定單位的選擇。* 我們鎖的是物品（`ITEM` 的一列），而不是上架紀錄 `SELLING_ITEM (item_id, session_id)` 或整個場次：
 
 - 同一件物品可以同時上架在多個場次，「最多一筆有效交易」的限制以物品為單位。若只鎖 `(item_id, session_id)`，從不同場次預約同一件物品的請求不會互相等待，仍會重複售出。
 - 鎖單一物品不影響其他物品：同一場次中不同物品的預約可以同時進行，不需要鎖整個場次或整張表。
 - 取消、確認付款、付款逾期與排程變更物品狀態時，也都先鎖同一列，同一件物品的所有狀態變更因此依序執行。
+
+第二道是 `SALES` 上的 partial unique index，直接在 DB 層表達「同一件物品最多一筆有效交易」：
+
+```sql
+CREATE UNIQUE INDEX sales_one_active_per_item ON sales (item_id)
+WHERE status IN ('pending_payment', 'completed');
+```
+
+index 只涵蓋有效交易，`cancelled`、`expired` 的歷史交易不受限制，同一件物品被取消後仍可再次預約。正常流程中 row lock 已讓預約依序執行，不會觸發此 index；它防範的是日後新增的程式路徑忘記先鎖物品，或有人直接以 SQL 修改資料。後端依違反的 constraint 名稱辨識此錯誤，同樣回傳 `409 ITEM_ALREADY_RESERVED`。只靠 index 也能擋下重複的交易，但 row lock 還保護了第 3 步的狀態判斷，以及同一 transaction 內對 `ITEM`、`ITEM_STATUS` 的寫入，讓同一件物品的所有狀態變更依序執行，因此兩者並用。
 
 我們也考慮過把隔離等級提高到 SERIALIZABLE，但衝突時 PostgreSQL 會讓其中一方回傳 serialization failure，應用程式須自行重試；row lock 則讓後到的請求等待後直接讀到結果，回應也較明確。
 
@@ -102,7 +107,7 @@
   ), mono-body: false),
 ) <tab:concurrency-result>
 
-作為對照，腳本另以兩條資料庫連線 A、B 依固定順序交錯預約同一件物品，比較有無 `FOR UPDATE` 的差異（@tab:concurrency-control）。為了讓交錯的順序固定，預約簡化為「讀物品狀態，若為 `selling` 就寫入交易」兩步，寫入的 SQL 與上述第 5 步相同。沒有 row lock 時，B 依據過時的狀態通過檢查，同一件物品出現兩筆 `pending_payment` 交易；加上 `FOR UPDATE` 後，B 等到 A commit 才讀到物品狀態，因此放棄預約。
+作為對照，腳本另以兩條資料庫連線 A、B 依固定順序交錯預約同一件物品，比較有無 `FOR UPDATE` 的差異（@tab:concurrency-control）。為了讓交錯的順序固定，預約簡化為「讀物品狀態，若為 `selling` 就寫入交易」兩步，寫入的 SQL 與預約的第 5 步相同。沒有 row lock 時，B 依據過時的狀態通過應用層的檢查，寫入交易時才被 `sales_one_active_per_item` 擋下；在建立此 index 之前，同一情境會產生兩筆 `pending_payment` 交易。加上 `FOR UPDATE` 後，B 等到 A commit 才讀到物品狀態，在應用層就放棄預約。
 
 #figure(
   kind: table,
@@ -113,8 +118,8 @@
       ([1. A 讀物品狀態], [`selling`], [`selling`，A 鎖住物品]),
       ([2. B 讀物品狀態], [`selling`], [等待 A 的鎖]),
       ([3. A 寫入交易並 commit], [成功], [成功，B 取得鎖並讀到 `pending_payment`]),
-      ([4. B], [寫入交易並 commit], [已被預約，rollback]),
-      ([有效交易筆數], [2（錯誤）], [1]),
+      ([4. B], [寫入交易，被 index 擋下並 rollback], [讀到已被預約，rollback]),
+      ([有效交易筆數], [1（沒有 index 時為 2）], [1]),
     ),
   ), mono-body: false),
 ) <tab:concurrency-control>
