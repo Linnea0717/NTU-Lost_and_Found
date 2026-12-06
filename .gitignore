@@ -8,3 +8,7 @@ __pycache__/
 .venv/
 *credentials*
 .DS_Store
+
+# 效能測試用的放大資料（超過 GitHub 單檔 100 MB 上限）
+# 可以 data/perf_csv/generate_perf_data.py 重新產生
+data/perf_csv/*.csv
