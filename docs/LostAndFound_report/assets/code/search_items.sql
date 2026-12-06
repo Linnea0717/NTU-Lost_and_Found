@@ -1,4 +1,3 @@
--- 條件：關鍵字「保溫」、顏色黑色、狀態 claiming；後端只組合有填寫的條件，值皆以參數傳入
 SELECT i.item_id, i.name, t.name AS type_name,
        ARRAY(SELECT c.color_name
              FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id

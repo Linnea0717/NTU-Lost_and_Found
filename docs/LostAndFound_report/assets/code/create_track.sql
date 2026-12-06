@@ -10,7 +10,7 @@ VALUES ('TRACK0264', 'USER1001', now(),
          + make_interval(days => 30 + 1)) AT TIME ZONE 'Asia/Taipei',
         'active');
 
--- 3. 條件：每種條件一張子表，可多選；沒有填的條件（此例為關鍵字）不寫入，代表不限制
+-- 3. 條件：每種條件一張子表，可多選；沒有填的條件（此例為 keywords）不寫入，代表不限制
 INSERT INTO track_item_types (track_id, type_id)
 SELECT 'TRACK0264', type_id FROM unnest('{TYPE17}'::text[]) AS type_id;
 INSERT INTO track_item_buildings (track_id, building_id)

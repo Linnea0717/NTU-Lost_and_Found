@@ -39,11 +39,11 @@
 
 == 重要功能的 SQL／NoSQL 指令
 
-本節列出十個重要功能的指令。前五個是 Member 與 Authority 最常使用的功能，以一件物品的流程串起：會員搜尋不到遺失的水壺而建立追蹤，總圖一樓服務台（`USER0049`）登錄拾獲的保溫瓶後，系統通知該會員，會員再到服務台以認領碼領回；最後一個功能為逾期物品販售時的搶購預約。後端以 psycopg 3 執行參數化 SQL，以下的指令為了閱讀方便把參數值直接代入；寫入操作都在單一 transaction 內完成。其餘五個為具決策價值的分析功能。
+本節列出重要功能的指令。前六個是 Member 與 Authority 最常使用的功能及背後的排程，以一件物品的流程為例：會員搜尋不到遺失的水壺而建立追蹤，總圖一樓服務台（`USER0049`）登錄拾獲的保溫瓶後，系統通知該會員，會員再到服務台以認領碼領回；最後一個功能為逾期物品販售時的搶購預約。後端以 psycopg 3 執行參數化 SQL，以下的指令為了閱讀方便把參數值直接代入；寫入操作都在單一 transaction 內完成。
 
 === Member：搜尋遺失物
 
-搜尋是訪客與會員最常使用的功能。篩選列可組合關鍵字、類別、顏色、拾獲建築物、樓層、拾獲日期區間與物品狀態，各條件都可以省略，類別、顏色、建築物與狀態可以複選。後端以 `psycopg.sql` 只組合有填寫的條件：每個條件是固定的 SQL 片段，使用者的輸入一律以參數傳入，不拼接進 SQL，關鍵字中的 `%` 與 `_` 也先跳脫。複選以 `= ANY(陣列)` 表示；顏色以 `EXISTS` 子查詢比對 `ITEM_COLORS`，有多個符合顏色的物品不會因 JOIN 而重複出現。日期條件轉成臺北時間 00:00 的時間點再與 `found_time` 比較，欄位不套函式，因此可以使用 index。以下是以關鍵字「保溫」、顏色「黑色」搜尋招領中物品時執行的指令（欄位清單有節錄）：
+搜尋是訪客與會員最常使用的功能。篩選列可組合關鍵字、類別、顏色、拾獲建築物、樓層、拾獲日期區間與物品狀態，各條件都可以省略，類別、顏色、建築物與狀態可以複選。以下是以關鍵字「保溫」、顏色「黑色」搜尋招領中物品時執行的指令（欄位清單有節錄）：
 
 #code("search_items.sql")
 
@@ -66,19 +66,23 @@
 
 === Member：建立失物追蹤
 
-遺失的物品還沒被登錄時，會員可以建立追蹤，設定物品類別、拾獲建築物、關鍵字與顏色四種條件，以及追蹤天數。每種條件一張子表，可以複選；子表沒有列代表該條件不限制，因此「不限」不需要特殊值。追蹤與四張子表在同一個 transaction 內寫入，任一條件驗證失敗時整筆不寫入。主鍵沿用既有資料「前綴加流水號」的格式，取號前先取得該表專用的 advisory lock，避免同時建立的追蹤算出相同編號（見 3.4 節）。以下為會員 `USER1001` 追蹤「在總圖書館拾獲的黑色水壺、水杯」30 天：
+遺失的物品還沒被登錄時，會員可以建立追蹤，設定物品類別、拾獲建築物、關鍵字與顏色四種條件，以及追蹤天數。以下為會員 `USER1001` 追蹤「在總圖書館拾獲的黑色水壺、水杯」30 天的指令：
 
 #code("create_track.sql")
 
 執行後 `MEMBER_TRACK` 新增 `TRACK0264`，狀態為 `active`，`expires_at` 為 2027-01-06 00:00（臺北時間）；`TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_COLORS` 各新增一列，`TRACK_ITEM_KEYWORDS` 沒有列。
 
-=== Authority：登錄拾獲物品與追蹤通知
+=== Authority：登錄拾獲物品
 
-登錄拾獲物品是 Authority 最常使用的功能。物品、顏色與第一筆狀態歷程在同一個 transaction 內寫入；`authority_id` 取自登入者，`record_time` 與狀態由後端決定，前端無法指定。
+登錄拾獲物品是 Authority 最常使用的功能。
 
 #code("create_item.sql")
 
-執行後 `ITEM` 新增 `ITEM1700470`，`current_status` 為 `claiming`，`ITEM_STATUS` 新增第一筆歷程。每天 18:00 的排程 `notify_tracks` 以下列指令比對當天新登錄的物品與所有 `active` 追蹤。四種條件各以「子表沒有列，或有一列符合」表示，同時滿足才算符合；關鍵字以 `position()` 做不分大小寫的部分比對，不使用 `LIKE`，關鍵字中的 `%` 與 `_` 照字面比對。`NOTIFICATION` 的 `UNIQUE (track_id, item_id)` 搭配 `ON CONFLICT DO NOTHING`，排程重新執行也不會重複通知。
+執行後 `ITEM` 新增 `ITEM1700470`，`ITEM_STATUS` 新增第一筆歷程。
+
+=== 排程：追蹤比對與通知
+
+排程 `notify_tracks` 每天 18:00 執行下列指令。關鍵字以 `position()` 做不分大小寫的部分比對，不使用 `LIKE`，關鍵字中的 `%` 與 `_` 因此照字面比對。
 
 #code("notify_tracks.sql")
 
@@ -86,16 +90,16 @@
 
 === Authority：登記領回
 
-會員到保管單位領回物品時，Authority 登記領回者的資料。會員可以出示 App 上的 6 位數認領碼，讓領回紀錄連結到會員帳號；認領碼由後端以 HMAC 計算，每 10 分鐘更換，不存入資料庫。領回紀錄、物品狀態與追蹤狀態在同一個 transaction 內寫入，認領碼不符時整筆 rollback，不會出現物品已是 `reclaimed` 卻沒有領回紀錄的情形。
+會員到保管單位領回物品時，Authority 登記領回者的資料。會員可以出示 App 上每 10 分鐘更換的 6 位數認領碼，讓領回紀錄連結到會員帳號。領回紀錄、物品狀態與追蹤狀態在同一個 transaction 內寫入，認領碼不符時整筆 rollback，不會出現物品已是 `reclaimed` 卻沒有領回紀錄的情形。
 
 #code("reclaim_item.sql")
 
-執行後 `ITEM_RECLAIMED` 新增一筆，`ITEM1700470` 的歷程為 `claiming` → `reclaimed`，`TRACK0264` 轉為 `found`，之後不再收到通知；分析「失物追蹤成效」中的「找回」即依此定義。第 4 步先鎖住追蹤、再以另一個陳述式比對條件，是因為 READ COMMITTED 下，`UPDATE` 等到鎖之後只會重新檢查 `MEMBER_TRACK` 的列，條件子表仍是等鎖前的快照；分成兩步後，若剛才等待的是修改追蹤條件的 transaction，比對使用的是修改後的條件。
+執行後 `ITEM_RECLAIMED` 新增一筆，`ITEM1700470` 的歷程為 `claiming` → `reclaimed`，`TRACK0264` 轉為 `found`，之後不再收到通知；分析「失物追蹤成效」中的「找回」即依此定義。第 4 步分成兩個陳述式，是因為 READ COMMITTED 下 `UPDATE` 等到鎖之後只重新檢查 `MEMBER_TRACK` 的列，條件子表仍是等鎖前的快照；若剛才等待的是修改追蹤條件的 transaction，分開後比對的才是修改後的條件。
 
 === Member：搶購預約
 
-逾期物品上架後，會員在進行中的場次預約商品，預約成立後 7 天內到保管單位付款取貨。預約的 transaction 如下，第 1 步的 `FOR UPDATE` 與 `SALES` 上的 partial unique index 共同保證同一件物品最多一筆有效交易，詳見 3.4 節。
+逾期物品上架後，會員在進行中的場次預約商品，預約成立後 7 天內到保管單位付款取貨。預約的 transaction 如下，併行控制的設計見 3.4 節。
 
 #code("reserve_transaction.sql")
 
-以會員 `USER1001` 預約場次 `SESSION49001` 中的行動電源 `ITEM1201291` 為例，執行後 `SALES` 新增 `SALE49003`（`pending_payment`），物品由 `selling` 轉為 `pending_payment`。之後其他會員再預約同一件物品，會在第 3 步讀到這筆交易而收到 `409 ITEM_ALREADY_RESERVED`。
+以會員 `USER1001` 預約場次 `SESSION49001` 中的行動電源 `ITEM1201291` 為例，執行後 `SALES` 新增 `SALE49003`（`pending_payment`），物品由 `selling` 轉為 `pending_payment`。之後其他會員再預約同一件物品，會收到 `409 ITEM_ALREADY_RESERVED`。
