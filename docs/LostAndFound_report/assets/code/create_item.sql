@@ -11,7 +11,7 @@ VALUES ('ITEM1700470', '保溫瓶', 'TYPE17', '黑色，瓶身有貼紙', '2026-
         'BD014', '3F', '三樓自習區靠窗座位', 'USER0049', 'claiming')
 RETURNING record_time;
 
--- 3. 顏色（可多選）與第一筆狀態歷程，與物品在同一個 transaction 內寫入
+-- 3. 顏色（可多選）與第一筆狀態歷程
 INSERT INTO item_colors (item_id, color_id)
 SELECT 'ITEM1700470', color_id FROM unnest('{COLOR01}'::text[]) AS color_id;
 INSERT INTO item_status (item_id, last_update_time, status)

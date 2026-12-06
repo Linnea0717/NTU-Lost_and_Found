@@ -1,4 +1,3 @@
--- 每日排程：比對過去 24 小時新登記的 claiming 物品與 active 追蹤，寫入尚未通知過的組合
 WITH matched AS (
   SELECT mt.track_id, i.item_id
   FROM member_track AS mt
