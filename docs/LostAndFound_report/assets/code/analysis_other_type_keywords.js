@@ -1,7 +1,7 @@
 // 近 90 天選取「其他」類別時常見的搜尋關鍵字
 const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
 
-printjson(db.user_event.aggregate([
+db.user_event.aggregate([
   {
     $match: {
       event_type: "search",
@@ -35,4 +35,4 @@ printjson(db.user_event.aggregate([
   },
   { $sort: { searches: -1, keyword_norm: 1 } },
   { $limit: 20 },
-]).toArray());
+]).toArray();

@@ -1,7 +1,7 @@
 // 近 90 天各物品類別的商品瀏覽熱度與瀏覽時已預約比例
 const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
 
-printjson(db.user_event.aggregate([
+db.user_event.aggregate([
   {
     $match: {
       event_type: "view_listing",
@@ -44,4 +44,4 @@ printjson(db.user_event.aggregate([
     },
   },
   { $sort: { views: -1 } },
-]).toArray());
+]).toArray();

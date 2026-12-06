@@ -1,0 +1,70 @@
+﻿<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Chiron+GoRound+TC:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#FBFBF3;--green:#A8C98B;--green-d:#8DB36D;--soft:#E4EFD2;--accent:#F6C177;--olive:#5E6B4E;--brown:#A8683A;--text:#3F4A36}
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg)}
+.s{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--bg);font-family:"Chiron GoRound TC","Microsoft JhengHei",sans-serif}
+/* glows from the home hero */
+.s::before{content:"";position:absolute;width:1100px;height:1100px;left:1300px;top:-480px;transform:translateX(-50%);background:radial-gradient(circle,#EAF2DC 0%,rgba(234,242,220,0) 68%)}
+.s::after{content:"";position:absolute;width:1800px;height:420px;left:960px;bottom:-60px;transform:translateX(-50%);background:radial-gradient(ellipse at center,rgba(252,235,207,.8) 0%,rgba(252,235,207,0) 65%)}
+.o{position:absolute;filter:drop-shadow(0 10px 12px rgba(120,95,50,.22))}
+.f{opacity:.9}
+.dash{position:absolute;border:3px dashed #CFE0B5;border-radius:50%}
+.blob{position:absolute;border-radius:50%}
+.bar{position:absolute;top:0;left:0;height:14px;width:100%;background:var(--green)}
+.bar i{display:block;height:100%;width:360px;background:var(--accent)}
+.ground{position:absolute;left:0;bottom:0;width:100%;height:90px}
+.chip{position:absolute;display:inline-flex;align-items:center;gap:12px;padding:10px 24px 10px 12px;border-radius:999px;background:#EEF0E4;font-weight:700;color:var(--text);font-size:26px}
+.chip img{width:44px;height:44px}
+h1{position:absolute;font-family:"Outfit",sans-serif;font-weight:700;font-size:140px;letter-spacing:-.01em;color:#5E6548;line-height:1}
+.sub{position:absolute;font-size:56px;font-weight:700;letter-spacing:.16em;color:#6E7558}
+.tag{position:absolute;font-size:28px;font-weight:700;letter-spacing:.2em;color:#fff;background:var(--olive);border-radius:999px;padding:8px 26px}
+.notext h1,.notext .sub,.notext .tag{display:none}
+#section{background:#EEF4E2}
+</style></head>
+<body>
+<!-- ===== CONTENT SLIDE ===== -->
+<div class="s" id="content" hidden>
+  <div class="bar"><i></i></div>
+  <div class="dash" style="width:300px;height:300px;right:80px;top:70px"></div>
+  <div class="blob" style="width:200px;height:200px;left:-60px;bottom:200px;background:#F6C177;opacity:.14"></div>
+  <img class="o f" src="../frontend/assets/float-umbrella.png" style="width:170px;right:70px;top:90px;transform:rotate(18deg);opacity:.85">
+  <img class="o f" src="../frontend/assets/float-keys.png" style="width:150px;right:300px;bottom:130px;transform:rotate(-14deg);opacity:.85">
+  <img class="o f" src="../frontend/assets/float-headphones.png" style="width:150px;left:60px;bottom:120px;transform:rotate(-10deg);opacity:.85">
+  <img class="o f" src="../frontend/assets/float-badge.png" style="width:120px;right:520px;bottom:90px;transform:rotate(8deg);opacity:.85">
+  <svg class="ground" viewBox="0 0 1920 90" preserveAspectRatio="none"><path d="M0 30 Q480 0 960 24 T1920 16 V90 H0Z" fill="#E4EFD2" opacity=".6"/><path d="M0 62 Q480 38 960 56 T1920 50 V90 H0Z" fill="#A8C98B" opacity=".4"/></svg>
+</div>
+
+<!-- ===== COVER ===== -->
+<div class="s" id="cover" hidden>
+  <div class="bar"><i></i></div>
+  <div class="dash" style="width:760px;height:760px;right:60px;top:150px"></div>
+  <div class="blob" style="width:640px;height:640px;right:120px;top:210px;background:radial-gradient(circle,#FFF8E8 0%,#F3E6CF 72%)"></div>
+  <img class="o" src="../frontend/assets/mascot.png" style="width:560px;right:220px;top:270px;filter:drop-shadow(0 18px 18px rgba(120,95,50,.25))">
+  <img class="o" src="../frontend/assets/float-umbrella.png" style="width:170px;right:90px;top:140px;transform:rotate(18deg)">
+  <img class="o" src="../frontend/assets/float-keys.png" style="width:150px;right:740px;top:230px;transform:rotate(-14deg)">
+  <img class="o" src="../frontend/assets/float-headphones.png" style="width:160px;right:60px;bottom:140px;transform:rotate(10deg)">
+  <img class="o" src="../frontend/assets/float-badge.png" style="width:120px;right:760px;bottom:180px;transform:rotate(-10deg)">
+  <span class="tag" style="left:130px;top:300px">資料庫系統</span>
+  <h1 style="left:124px;top:380px">NTU<br>Lost &amp; Found</h1>
+  <p class="sub" style="left:130px;top:700px">台大失物招領系統</p>
+  <svg class="ground" viewBox="0 0 1920 90" preserveAspectRatio="none"><path d="M0 30 Q480 0 960 24 T1920 16 V90 H0Z" fill="#E4EFD2" opacity=".6"/><path d="M0 62 Q480 38 960 56 T1920 50 V90 H0Z" fill="#A8C98B" opacity=".4"/></svg>
+</div>
+<!-- ===== SECTION ===== -->
+<div class="s" id="section" hidden>
+  <div class="bar"><i></i></div>
+  <div class="dash" style="width:560px;height:560px;right:110px;top:260px"></div>
+  <div class="blob" style="width:460px;height:460px;right:160px;top:310px;background:radial-gradient(circle,#FFF8E8 0%,#F3E6CF 72%)"></div>
+  <img class="o" src="../frontend/assets/mascot.png" style="width:400px;right:190px;top:350px">
+  <img class="o" src="../frontend/assets/float-umbrella.png" style="width:130px;right:90px;top:250px;transform:rotate(18deg)">
+  <img class="o" src="../frontend/assets/float-keys.png" style="width:120px;right:620px;top:330px;transform:rotate(-14deg)">
+  <svg class="ground" viewBox="0 0 1920 90" preserveAspectRatio="none"><path d="M0 30 Q480 0 960 24 T1920 16 V90 H0Z" fill="#A8C98B" opacity=".35"/><path d="M0 62 Q480 38 960 56 T1920 50 V90 H0Z" fill="#8DB36D" opacity=".45"/></svg>
+</div>
+<script>
+const m=location.hash.slice(1)||'content';const [k,nt]=m.split('-');document.getElementById(k).hidden=false;if(nt)document.body.classList.add('notext');
+</script>
+</body></html>
+
+
