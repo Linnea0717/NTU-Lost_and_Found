@@ -829,7 +829,52 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 == 重要功能的 SQL／NoSQL 指令
 
-#text(fill: red)[（TODO：至少十個重要功能的指令與說明——至少五個為一般使用者或 Authority 常用功能、至少五個為分析功能，其中至少一個使用 NoSQL）]
+本節列出重要功能的指令。前五個是 Member 與 Authority 最常使用的功能。前四個以一件物品的流程為例：會員搜尋不到遺失的水壺而建立追蹤，總圖一樓服務台（`USER0049`）登錄拾獲的保溫瓶後，系統每天比對追蹤條件並通知該會員，會員再到服務台以認領碼領回；第五個為逾期物品販售時的搶購預約。後端以 psycopg 3 執行參數化 SQL，以下的指令為了閱讀方便把參數值直接代入。
+
+=== Member：搜尋遺失物
+
+訪客與會員可以依關鍵字、類別、顏色、拾獲建築物、樓層、拾獲日期與物品狀態搜尋遺失物。以下為搜尋關鍵字「保溫」、黑色、招領中物品的指令（欄位清單有節錄），執行結果如 @tab:search-result。
+
+#code("search_items.sql")
+
+#figure(
+  kind: table,
+  caption: [搜尋「保溫」、黑色、招領中的結果（時間為臺北時間）],
+  rtable((
+    header: ("item_id", "name", "colors", "拾獲日期", "拾獲建築物", "招領期限"),
+    rows: (
+      ("ITEM1700291", [保溫瓶], [黑色], "2026-11-09", [總圖書館], "2027-05-09"),
+      ("ITEM1700442", [保溫瓶], [黑色], "2026-10-30", [普通教學館], "2027-04-29"),
+      ("ITEM1700318", [保溫瓶], [黑色、銀色], "2026-07-27", [總圖書館], "2027-01-24"),
+      ("ITEM1700321", [保溫瓶], [黑色], "2026-06-26", [總圖書館], "2026-12-24"),
+      ("ITEM1700453", [保溫瓶], [黑色], "2026-06-21", [工學院綜合大樓], "2026-12-19"),
+    ),
+  )),
+) <tab:search-result>
+
+=== Member：建立失物追蹤
+
+會員可以設定物品類別、拾獲建築物、關鍵字、顏色與追蹤天數建立失物追蹤。以下為會員 `USER1001` 追蹤「在總圖書館拾獲的黑色水壺、水杯」30 天的指令。
+
+#code("create_track.sql")
+
+=== Authority：登錄拾獲物品
+
+Authority 填寫物品名稱、類別、顏色、描述、拾獲時間、拾獲建築物、樓層與拾獲地點說明，登錄保管的拾獲物品，以下為總圖一樓服務台（`USER0049`）登錄在總圖書館三樓拾獲的黑色保溫瓶的指令。
+
+#code("create_item.sql")
+
+=== Authority：登記領回
+
+Authority 負責填寫領回者的姓名、電話、學號或身分證末四碼與領回時間登記領回，會員出示認領碼時另連結到會員帳號。以下為會員 `USER1001` 出示認領碼領回保溫瓶 `ITEM1700470` 的指令。
+
+#code("reclaim_item.sql")
+
+=== Member：搶購預約
+
+會員可以在進行中的販售場次選擇商品預約購買。以下為會員 `USER1001` 預約場次 `SESSION49001` 中行動電源 `ITEM1201291` 的指令。
+
+#code("reserve_transaction.sql")
 
 === 分析：各種類物品領回的成效
 
@@ -868,7 +913,54 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 == 交易管理與併行控制
 
-#text(fill: red)[（TODO：系統中哪裡需要交易管理與併行控制、如何處理）]
+後端以 psycopg 3 直接控制 transaction：每個寫入操作所需的檢查與寫入在同一個 transaction 內完成，正常結束時 commit，發生錯誤時整筆 rollback；排程一次處理多件物品時，每件物品各自一個 transaction，鎖只在處理該件物品期間持有。隔離等級使用 PostgreSQL 預設的 READ COMMITTED；需要「先檢查狀態、再依結果寫入」的操作，則在檢查前以 `SELECT ... FOR UPDATE` 鎖住相關的列，讓同一筆資料的變更依序執行。
+
+=== 需要交易管理的操作
+
+@tab:transactions 列出系統中須在同一個 transaction 內完成的寫入。
+
+#figure(
+  kind: table,
+  caption: [須在同一個 transaction 內完成的操作],
+  rtable((
+    header: ("操作", "同一 transaction 內的操作", "鎖住"),
+    rows: (
+      ([物品狀態變更], [INSERT `ITEM_STATUS`、UPDATE `ITEM.current_status`], [`ITEM`]),
+      ([登記領回], [INSERT `ITEM_RECLAIMED`、`ITEM` 轉 `reclaimed`、會員符合的 `MEMBER_TRACK` 轉 `found`], [`ITEM` → `MEMBER_TRACK`]),
+      ([上架、下架], [INSERT／DELETE `SELLING_ITEM`、重新判斷 `ITEM` 的狀態], [`SELLING_SESSION` → `ITEM`]),
+      ([搶購預約], [INSERT `SALES`、`ITEM` 轉 `pending_payment`], [`ITEM`]),
+      ([取消、付款逾期], [`SALES` 轉 `cancelled`／`expired`、重新判斷 `ITEM` 的狀態], [`ITEM` → `SALES`]),
+      ([確認付款], [`SALES` 轉 `completed`、`ITEM` 轉 `sold`], [`ITEM` → `SALES`]),
+      ([修改追蹤條件], [替換四張 `TRACK_ITEM_*`], [`MEMBER_TRACK`]),
+    ),
+  ), mono-body: false),
+) <tab:transactions>
+
+
+=== 搶購預約的併行控制
+
+逾期物品上架販售時，多位會員可能在同一時間預約同一件物品，而同一件物品在任一時刻最多只能有一筆 `pending_payment` 或 `completed` 的交易。預約的邏輯是「物品仍是 `selling` 才寫入交易」，屬於典型的 check-then-act：若兩個 transaction 先後讀到 `selling`，再各自寫入交易，就會產生兩筆有效交易，物品被賣給兩個人。
+
+我們以兩道防線處理。第一道是 row lock：預約的 transaction（3.2 節「Member：搶購預約」）在第 1 步以 `FOR UPDATE` 鎖住該物品在 `ITEM` 中的列。後到的請求在第 1 步等待，直到前一個 transaction commit 才取得鎖。READ COMMITTED 下每個陳述式讀取最新的已 commit 資料，因此它在第 3 步看到前一筆 `pending_payment` 交易，回傳 `409 ITEM_ALREADY_RESERVED`。
+
+我們鎖的是物品（`ITEM` 的一列），而不是上架紀錄 `SELLING_ITEM (item_id, session_id)` 或整個場次：
+
+- 同一件物品可以同時上架在多個場次，「最多一筆有效交易」的限制以物品為單位。若只鎖 `(item_id, session_id)`，從不同場次預約同一件物品的請求不會互相等待，仍會重複售出。
+- 鎖單一物品不影響其他物品：同一場次中不同物品的預約可以同時進行，不需要鎖整個場次或整張表。
+- 取消、確認付款、付款逾期與排程變更物品狀態時，也都先鎖同一列，同一件物品的所有狀態變更因此依序執行。
+
+第二道是 `SALES` 上的 partial unique index，直接在 DB 層表達「同一件物品最多一筆有效交易」：
+
+```sql
+CREATE UNIQUE INDEX sales_one_active_per_item ON sales (item_id)
+WHERE status IN ('pending_payment', 'completed');
+```
+
+index 只涵蓋有效交易，`cancelled`、`expired` 的歷史交易不受限制，同一件物品被取消後仍可再次預約。正常流程中 row lock 已讓預約依序執行，不會觸發此 index；它防範的是日後新增的程式路徑忘記先鎖物品，或有人直接以 SQL 修改資料。只靠 index 也能擋下重複的交易，但 row lock 還保護了第 3 步的狀態判斷，以及同一 transaction 內對 `ITEM`、`ITEM_STATUS` 的寫入，讓同一件物品的所有狀態變更依序執行，因此兩者並用。
+
+*鎖定順序與 deadlock。* 同時鎖住多種資料時，所有程式都依固定順序取得鎖：場次 → 物品 → 交易或追蹤。例如付款逾期的排程若先整批 UPDATE `SALES`、再處理物品，它會持有交易列的鎖去等物品，而同時確認付款的請求持有物品的鎖去等交易列，兩邊互相等待形成 deadlock。因此排程改為逐筆處理，每筆都先鎖物品、再更新交易。確認付款與會員取消同時送出時，同樣只有先取得物品鎖的一方成功，另一方回傳 `409 INVALID_SALE_STATUS`。
+
+*主鍵的產生。* `SALE49002` 這類主鍵由「目前最大流水號加一」產生。兩個 transaction 若同時預約不同物品，物品鎖不會互相阻擋，可能算出相同的 ID。因此取號前先以 `pg_advisory_xact_lock` 取得該表專用的 advisory lock（第 4 步），commit 時自動釋放，同時新增的 transaction 會依序取號。
 
 = 分工資訊
 

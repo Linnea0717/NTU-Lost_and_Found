@@ -14,6 +14,7 @@ WITH matched AS (
          OR EXISTS (SELECT 1 FROM track_item_buildings tb
                     WHERE tb.track_id = mt.track_id AND tb.building_id = i.found_building_id))
     AND (NOT EXISTS (SELECT 1 FROM track_item_keywords tk WHERE tk.track_id = mt.track_id)
+         -- 關鍵字以 position() 做不分大小寫的部分比對，不用 LIKE，% 與 _ 照字面比對
          OR EXISTS (SELECT 1 FROM track_item_keywords tk
                     WHERE tk.track_id = mt.track_id
                       AND (position(lower(tk.keyword) IN lower(i.name)) > 0
@@ -29,3 +30,4 @@ SELECT 'NOTI' || lpad((935 + row_number() OVER (ORDER BY track_id, item_id))::te
 FROM matched
 ON CONFLICT (track_id, item_id) DO NOTHING   -- UNIQUE (track_id, item_id)：同一組合只通知一次
 RETURNING notification_id, track_id, item_id;
+-- 此例回傳 NOTI000936（TRACK0263、ITEM1700470），commit 後寄出通知信。

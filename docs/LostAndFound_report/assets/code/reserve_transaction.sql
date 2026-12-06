@@ -1,3 +1,4 @@
+-- 預約成立後 7 天內到保管單位付款取貨
 BEGIN;  -- READ COMMITTED（PostgreSQL 預設）
 
 -- 1. 鎖住物品：同一物品的其他預約、取消、確認付款與排程都在此等待
@@ -41,7 +42,7 @@ SELECT MAX(substr(sale_id, 5)::bigint) FROM sales WHERE sale_id ~ '^SALE[0-9]+$'
 
 -- 5. 寫入交易，物品轉為 pending_payment（狀態歷程與 current_status 一起更新）
 INSERT INTO sales (sale_id, item_id, session_id, buyer_user_id, order_time, status)
-VALUES ('SALE49003', 'ITEM1201291', 'SESSION49001', 'USER1001',
+VALUES ('SALE49002', 'ITEM1201291', 'SESSION49001', 'USER1001',
         clock_timestamp(), 'pending_payment');
 INSERT INTO item_status (item_id, last_update_time, status)
 SELECT 'ITEM1201291',

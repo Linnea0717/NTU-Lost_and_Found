@@ -1,3 +1,4 @@
+-- 各條件皆可省略，類別、顏色、建築物與狀態可複選；後端只組合有填寫的條件
 SELECT i.item_id, i.name, t.name AS type_name,
        ARRAY(SELECT c.color_name
              FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
@@ -20,3 +21,4 @@ WHERE (i.name ILIKE '%保溫%' OR i.description ILIKE '%保溫%'
               WHERE ic.item_id = i.item_id AND c.color_name = ANY('{黑色}'))
 ORDER BY i.record_time DESC, i.item_id DESC
 LIMIT 20 OFFSET 0;
+-- 分頁另以 SELECT COUNT(*) FROM (SELECT 1 ... LIMIT 1001) 計算總筆數，最多數到 1,001 筆
