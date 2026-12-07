@@ -6,7 +6,7 @@
 // 定稿前待確認：
 //   1. 文中的索引目前只在測試資料庫建立，db/schema.sql 還沒有；若報告寫「資料庫建立了這些索引」，需把部分索引等加進 schema.sql。
 //   2. 「單一值改用 =」「type.name 改為 ARRAY(子查詢)」是改寫後的 SQL，backend/app/item_search.py 目前仍是原寫法。
-//   3. 文中的索引名稱與測試時建立的相同；測試資料庫 lostfound_1m 目前留有 idx_item_status_record 與 idx_item_claiming_record。
+
 #import "typst 模板/homework.typ": *
 #import "assets/common.typ": *
 #show: homework.with(
@@ -42,44 +42,13 @@
 
 系統中最常執行、資料量最大的指令是遺失物搜尋（`GET /api/items`）：使用者可任意組合關鍵字、類別、建築物、顏色、狀態、樓層與拾獲日期，並依登記或拾獲時間排序分頁，查詢對象是數萬筆等級的 `ITEM`。由於條件組合很多，無法事先為每一種組合準備最佳的執行方式，因此我們以這支 API 作為效能分析與索引設計的對象，分析的指令即 3.2 節「Member：搜尋遺失物」的 `search_items.sql`（關鍵字「保溫」、黑色、招領中，依登記時間由新到舊取前 20 筆）。
 
-真實資料只有約一萬七千件物品，因此我們以 Python 程式以同類別的真實物品為模板產生新物品，沿用品名、描述、地點、建築物、保管單位與顏色，拾獲日期在模板日期前後 60 天內，使各篩選條件的分布接近真實資料；狀態歷程與領回紀錄依相同的生命週期規則產生（依類別的領回機率與延遲決定是否領回，未領回者 181 天後逾期並依類別處分，各參數皆由真實資料算出）。加上原本的資料，`ITEM` 共 1,000,000 筆，`ITEM_COLORS` 377,077 筆，`ITEM_STATUS` 2,599,878 筆，其中招領中的物品有 58,009 筆（5.8%，真實資料為 6.1%）。這支指令在放大後的資料中符合條件的有 279 筆。
+原始資料只有約一萬七千件物品，因此我們以 Python 程式以同類別的物品為模板產生新物品，沿用品名、描述、地點、建築物、保管單位與顏色，拾獲日期在模板日期前後 60 天內，使各篩選條件的分布接近原始資料；狀態歷程與領回紀錄依相同的生命週期規則產生（領回機率、延遲與逾期處分皆由原始資料算出）。加上原本的資料，`ITEM` 共 1,000,000 筆，`ITEM_COLORS` 377,077 筆，`ITEM_STATUS` 2,599,878 筆，其中招領中的物品有 58,009 筆（5.8%，真實資料為 6.1%）。這支指令在放大後有 279 筆符合條件。以下測量在一台本機 Windows 電腦上以 PostgreSQL 18 執行，以 `EXPLAIN (ANALYZE, BUFFERS)` 取得資料庫端的執行時間，每種索引設計先重建索引並執行 `VACUUM ANALYZE`，再連續執行 21 次（資料已在快取中）取中位數。測量用的 SQL、原始數字與重現步驟放在專案的 `analysis/` 資料夾。
 
-=== 測量方法
+#code("search_items.sql")
 
-以下測量都在一台本機 Windows 電腦上以 PostgreSQL 18 執行，以 `EXPLAIN (ANALYZE, BUFFERS)` 取得資料庫端的執行時間（不含網路傳輸）與讀取的 buffer 數。每種索引設計都先重建索引並執行 `VACUUM ANALYZE`，再連續執行 21 次（資料已在快取中）取中位數。
+=== 改寫指令與索引設計
 
-=== 沒有索引時的執行計畫
-
-在原始資料（17,152 筆）上，這支指令只需約 11 毫秒；放大到 100 萬筆後，沒有索引時需要約 1,160 毫秒，讀取約 50 萬個 buffer。從執行計畫可以看到，資料庫沒有從 `ITEM` 出發，而是先從 `ITEM_COLORS` 找出全部 127,745 件黑色物品，再逐一用主鍵到 `ITEM` 查詢，之後才檢查狀態與關鍵字，最後對剩下的 279 筆排序取 20 筆。雖然只需要 20 筆，卻做了 12 萬多次主鍵查詢。
-
-=== 原寫法下索引沒有效果
-
-我們先替這支指令建立索引（見下節），但在原寫法下，執行時間仍約 1,140 到 1,160 毫秒，和沒有索引時（約 1,160 毫秒）幾乎相同。原因（我們的推測，以下改寫後的結果與此一致）出在 `WHERE` 的關鍵字條件：
-
-```sql
-WHERE (i.name ILIKE '%保溫%' OR i.description ILIKE '%保溫%'
-       OR i.location_description ILIKE '%保溫%' OR t.name ILIKE '%保溫%')
-  AND i.current_status = ANY('{claiming}')
-```
-
-四個條件以 `OR` 連接，其中 `t.name` 是另一張表 `TYPE` 的欄位，整個條件必須等 JOIN 之後才能判斷，planner 因此仍從黑色物品出發。我們把它改寫：先查出名稱符合的類別，再用 `i.type_id = ANY(ARRAY(子查詢))` 比對（`TYPE` 只有 23 筆，子查詢只執行一次；`ITEM.type_id` 為 `NOT NULL` 外鍵，結果與原寫法相同）。
-
-同時，後端把狀態寫成 `ANY('{claiming}')`。`ANY(陣列)` 表示「等於陣列中的任何一個值」，相當於 `IN`；因為使用者可以複選狀態、類別與建築物，後端事先不知道會選幾個，所以一律傳入陣列，即使只選一個值也是。我們改為只選一個值時用 `=`，選多個值才用 `ANY`。改寫後的 `WHERE` 如下（`SELECT` 與 `FROM` 同 3.2 節）：
-
-```sql
-WHERE (i.name ILIKE '%保溫%' OR i.description ILIKE '%保溫%'
-       OR i.location_description ILIKE '%保溫%'
-       OR i.type_id = ANY(ARRAY(SELECT type_id FROM type WHERE name ILIKE '%保溫%')))
-  AND i.current_status = 'claiming'
-  AND EXISTS (SELECT 1 FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
-              WHERE ic.item_id = i.item_id AND c.color_name = ANY('{黑色}'))
-ORDER BY i.record_time DESC, i.item_id DESC
-LIMIT 20 OFFSET 0;
-```
-
-=== 改寫後的索引效果
-
-有效的索引有兩種（@tab:perf-index）：組合索引 B，以及只包含招領中物品的部分索引 C。
+在原始資料（17,152 筆）上，這支指令只需約 11 毫秒，不論有沒有索引都一樣；放大到 100 萬筆後，沒有索引需要約 1,160 毫秒。執行計畫顯示，資料庫沒有從 `ITEM` 出發，而是先從 `ITEM_COLORS` 找出 127,745 件黑色物品，再逐一用主鍵到 `ITEM` 查詢（約 50 萬個 buffer），最後對剩下的 279 筆排序取 20 筆，雖然只需要 20 筆，卻做了 12 萬多次查詢。我們測試了多種索引設計，最後由以下兩個較有效索引做比較（@tab:perf-index）：組合索引 B，以及只包含招領中物品的部分索引 C；但在原寫法下，兩者都沒有效果（約 1,140 到 1,150 毫秒），必須在同時改寫原 SQL 指令才能發揮效果。
 
 #figure(
   kind: table,
@@ -93,64 +62,101 @@ LIMIT 20 OFFSET 0;
   ), mono-body: false),
 ) <tab:perf-index>
 
-@tab:perf-result 的三欄是同一支指令的三種寫法：「原寫法」是 3.2 節目前的寫法；「改寫後」做了上述兩項改寫；「改寫後，狀態用 ANY」只做第一項改寫（`type_id = ANY(ARRAY(子查詢))`），狀態仍寫成 `ANY`，用來分辨兩項改寫各自的效果。
+@tab:perf-change 列出逐步改寫後的執行時間：每一列都在前一列的基礎上再多改一項，數字是完整的搜尋指令在對應索引設計下的執行時間，100 毫秒以內以粗體標示。
+
+#let sql-change(before, after) = grid(
+  columns: (auto, 1fr),
+  column-gutter: 5pt,
+  row-gutter: 3pt,
+  text(fill: luma(110))[前], before,
+  grid.cell(colspan: 2, line(length: 100%, stroke: (paint: luma(150), thickness: 0.5pt, dash: "dashed"))),
+  text(fill: luma(110))[後], after,
+)
 
 #figure(
   kind: table,
-  caption: [100 萬筆 `ITEM` 上的執行時間（毫秒，中位數）],
-  rtable((
-    header: ("設計", "原寫法", "改寫後", "改寫後，狀態用 ANY"),
-    rows: (
-      ("A：無索引", "1,161.9", "1,106.9", "1,116.6"),
-      ("B：組合索引", "1,138.1", "11.5", "1,141.0"),
-      ("C：部分索引", "1,154.2", "11.7", "11.9"),
-    ),
-  ), mono-body: false),
-) <tab:perf-result>
+  caption: [逐步改寫後的執行時間（毫秒，100 萬筆 `ITEM`，21 次的中位數）],
+  block(breakable: false, {
+    set text(size: 8.5pt)
+    set par(justify: false, first-line-indent: 0pt)
+    table(
+      columns: (auto, 1fr, auto, auto, auto),
+      stroke: none,
+      align: (left + horizon, left + horizon, center + horizon, center + horizon, center + horizon),
+      inset: (x: 6pt, y: 5pt),
+      table.vline(x: 2, stroke: 0.4pt + luma(180)),
+      toprule,
+      [*步驟*], [*SQL改寫*], [*A：無索引*], [*B：組合索引*], [*C：部分索引*],
+      midrule,
+      [原寫法（3.2 節）], [—], [1,161.9], [1,138.1], [1,154.2],
+      table.hline(stroke: 0.3pt + luma(170)),
+      [改寫關鍵字比對],
+      sql-change(
+        `t.name ILIKE '%保溫%'`,
+        `i.type_id = ANY(ARRAY(SELECT type_id FROM type WHERE name ILIKE '%保溫%'))`,
+      ),
+      [1,116.6], [1,141.0], [*11.9*],
+      table.hline(stroke: 0.3pt + luma(170)),
+      [再把狀態改用 `=`],
+      sql-change(
+        `current_status = ANY('{claiming}')`,
+        `current_status = 'claiming'`,
+      ),
+      [1,106.9], [*11.5*], [*11.7*],
+      toprule,
+    )
+  }),
+) <tab:perf-change>
 
-改寫後只要有索引，執行時間就從約 1,150 毫秒降到約 12 毫秒，約快 100 倍，讀取的 buffer 數從約 50 萬降到約 3,700。從執行計畫可以看到，資料庫改為沿著索引由新到舊讀取招領中的物品，逐筆檢查關鍵字，符合的再檢查顏色：只讀了約 3,100 筆索引項目，找到 107 筆符合關鍵字的物品，其中 20 筆有黑色，就湊滿 20 筆而停止：
+兩項改寫的原因如下：
 
+- *改寫關鍵字比對*：`t.name` 屬於另一張表，整個 `OR` 要等 JOIN 之後才能判斷，planner 只能從黑色物品出發；改後四個條件都在 `ITEM` 上，可沿索引由新到舊讀取。
+- *把狀態改用 `=`*：`ANY(陣列)` 表示「等於陣列中的任何一個值」，相當於 `IN`，後端因為使用者可以複選而一律傳入陣列；我們推測 planner 因為陣列可能含多個值，無法確定索引順序就是排序結果，單一值的 `=` 則明確。部分索引只含招領中一種狀態，所以不受影響。
+
+
+兩項改寫都做並建立索引後，執行時間從約 1,150 毫秒降到約 12 毫秒，約快 100 倍。此時資料庫沿著索引由新到舊讀取，只讀約 3,100 筆索引項目（其中 107 筆符合關鍵字、20 筆有黑色）就湊滿 20 筆，讀取的 buffer 從約 50 萬降到約 3,700；沒有索引時（A 欄）不論怎麼改寫都沒有效果（約 1,110 到 1,160 毫秒）。改寫後的 `WHERE` 如下（`SELECT` 與 `FROM` 同 3.2 節）：
+
+```sql
+WHERE (i.name ILIKE '%保溫%' OR i.description ILIKE '%保溫%'
+       OR i.location_description ILIKE '%保溫%'
+       OR i.type_id = ANY(ARRAY(SELECT type_id FROM type WHERE name ILIKE '%保溫%')))
+  AND i.current_status = 'claiming'
+  AND EXISTS (SELECT 1 FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
+              WHERE ic.item_id = i.item_id AND c.color_name = ANY('{黑色}'))
+ORDER BY i.record_time DESC, i.item_id DESC
+LIMIT 20 OFFSET 0;
 ```
-Limit  (actual time=0.996..12.179 rows=20)
-  ->  Nested Loop Semi Join  (rows=20)
-        ->  Index Scan using idx_item_claiming_record on item i  (rows=107)
-              Filter: (name ~~* '%保溫%' OR description ~~* '%保溫%' OR
-                       location_description ~~* '%保溫%' OR type_id = ANY (InitPlan 2))
-              Rows Removed by Filter: 2991
-        ->  Index Only Scan using item_colors_pkey on item_colors ic  (loops=107)
-Buffers: shared hit=3659        Execution Time: 12.337 ms
-```
 
-改寫有效，是因為兩項改寫各移除了一個阻礙：
+兩種索引的效能相同，但部分索引 C 的大小只有 B 的 1/24、寫入成本不高於 B，物品狀態改變時還幾乎沒有額外成本（見下段），而且不受 `ANY` 影響，因此最後只保留索引 C，不建立組合索引 B。這個做法能成立，是因為招領中的物品都是近半年登記的，由新到舊讀取很快就能找到 20 筆；符合的物品太少時優勢會縮小，這也是原始資料上沒有差別的原因。我們也測過單欄、顏色、`pg_trgm` 全文、覆蓋與不分狀態排序等索引，這些設計沒有額外好處或效果不好，因此細節從略。
 
-- *跨表的 `OR` 條件*：原寫法的 `t.name` 讓整個關鍵字條件必須等 JOIN 之後才能判斷，planner 從黑色物品下手。改寫後四個條件都只用到 `ITEM` 自己的欄位，掃描 `ITEM` 時就能直接判斷。
-- *`ANY` 與索引的順序*：以索引 B 為例，索引內先依狀態、再依時間排序。條件為 `current_status = 'claiming'` 時，只需看 `claiming` 那一段，其內容已依時間排好，讀前 20 筆就是答案。條件為 `ANY('{claiming}')` 時，陣列可能含有多個值，各段拼起來就不是整體依時間排序，我們推測 planner 因此不採用索引的順序，改為先找出全部符合的列再排序，所以 B 在這一欄退回約 1,140 毫秒。部分索引 C 裡只有招領中一種狀態，不需要這個保證，所以不受影響。
+索引會讓寫入變慢，因為每次寫入都要同步更新索引。我們測了兩種寫入，皆在交易中處理 20,000 筆後 `ROLLBACK`（每次測量前重建索引，取 5 次中位數）：新登記物品（插入 20,000 筆招領中的 `ITEM`）與物品被領回（20,000 筆由招領中改為已領回）。沒有索引時分別需要 318 與 506 毫秒；只建索引 B 為 396 毫秒（1.2 倍）與 634 毫秒（1.3 倍）；只建索引 C 為 382 毫秒（1.2 倍）與 518 毫秒（1.0 倍）。新登記的物品一開始都是招領中，兩個索引都要更新，成本相近；物品被領回時離開招領中，我們推測 C 不需要新增項目，因此幾乎沒有額外成本，B 則要新增一筆。
 
-兩者的效能相同，但 C 只有 B 的 1/24（2.3 MB 對 56 MB），而且不受 `ANY` 影響，因此以部分索引最划算。這個做法能成立，是因為招領中的物品都是近半年登記的，由新到舊讀取很快就能找到 20 筆；符合條件的物品太少時（例如原始資料只有 5 筆），資料庫得讀完整個索引，優勢會縮小，原始資料上所有設計都約 11 毫秒，索引沒有差別。
+搜尋 API 每次還會執行 `SELECT COUNT(*) FROM (SELECT 1 … LIMIT 1001)` 計算總筆數。它不能靠索引順序提早停止，在所有索引設計下都仍需約 1,150 毫秒；改為先在招領中的物品上篩選關鍵字的寫法可降到約 130 到 180 毫秒，但剩下的時間花在逐筆 `ILIKE` 比對，索引已無幫助。
 
-我們也測過單欄、顏色、`pg_trgm` 全文、覆蓋與不分狀態排序等其他索引，這些設計沒有額外好處或效果不好（單欄與 `pg_trgm` 沒有效果，覆蓋索引不比部分索引快但大了 40 倍以上，不分狀態排序索引慢約 6 倍），細節從略。單一值用 `=` 對其他單選條件也有幫助：以保管單位為例，`= ANY('{USER0024}')` 需要 166 毫秒，`= 'USER0024'` 只需要 0.8 毫秒。
+=== 依地點、依類別搜尋
 
-=== 索引的寫入成本
-
-索引會讓新增物品變慢。我們在交易中插入 20,000 筆 `ITEM` 後 `ROLLBACK`，取 5 次的中位數（@tab:perf-write）：
+「依地點搜尋」與「依類別搜尋」是兩個主要入口：進入頁面時以 `GROUP BY` 計算各建築物（類別）招領中的物品數，點選後以 `GET /api/items?building_id=…&status=claiming` 取前 20 筆。這兩類查詢沒有關鍵字，不需要改寫，只需單一值用 `=`。招領中的物品分布不均，因此各取一個熱門與一個冷門的項目：建築物 `BD014`（18,106 筆招領中）與 `BD612`（12 筆），類別 `TYPE12`（11,762 筆）與 `TYPE06`（178 筆）。除 A、B、C 外，設計 D 為 C 再加兩個只含招領中物品的部分索引：`idx_item_claiming_building`（`ITEM(found_building_id, record_time DESC, item_id DESC)`）與 `idx_item_claiming_type`（`ITEM(type_id, record_time DESC, item_id DESC)`），各 2.8 MB。結果如 @tab:perf-bt。
 
 #figure(
   kind: table,
-  caption: [插入 20,000 筆 `ITEM` 的時間],
+  caption: [依地點、依類別搜尋的執行時間（毫秒，中位數）],
   rtable((
-    header: ("索引組合", "時間（毫秒）", "相對沒有索引"),
+    header: ("查詢", "A：無索引", "B：組合", "C：部分", "D：C + 專用索引"),
     rows: (
-      ("沒有額外索引", "387", "1.0 倍"),
-      ("五個招領中部分索引加顏色索引", "417", "1.1 倍"),
-      ("五個組合索引加顏色索引", "1,027", "2.7 倍"),
+      ("各建築物招領數（`GROUP BY`）", "85.2", "62.7", "54.5", "6.0"),
+      ("各類別招領數（`GROUP BY`）", "82.8", "61.4", "54.2", "5.9"),
+      ("建築物列表：熱門 `BD014`", "99.1", "1.1", "0.9", "0.8"),
+      ("建築物列表：冷門 `BD612`", "78.9", "57.1", "49.5", "0.6"),
+      ("類別列表：熱門 `TYPE12`", "100.1", "1.2", "1.1", "0.9"),
+      ("類別列表：冷門 `TYPE06`", "85.1", "26.4", "23.5", "0.8"),
     ),
   ), mono-body: false),
-) <tab:perf-write>
+) <tab:perf-bt>
 
-部分索引只需維護招領中的物品（約 6%），寫入只慢約 8%；組合索引則慢 2.7 倍。
+熱門項目的招領中物品很多，沿著「全部招領中物品依時間」的索引由新到舊讀就能很快湊滿 20 筆，所以 B、C 就夠快（約 1 毫秒）；冷門項目符合的物品很少，B、C 必須讀過大部分招領中的物品才能確定沒有更多（24 到 57 毫秒），需要專用索引直接定位（約 0.7 毫秒）。各地點、各類別的招領數需要掃描所有招領中的物品，D 的索引內含分組欄位，我們推測資料庫只需讀這個小索引、不讀資料表（Index Only Scan），降到約 6 毫秒，快約 14 倍。分頁的總筆數（`LIMIT 1001`）趨勢相同（熱門項目約 50 毫秒降到 0.3 毫秒，冷門項目約 85 到 93 毫秒降到 0.1 到 0.2 毫秒）。
 
-=== 分頁的總筆數查詢與小結
+=== 結果
+在 100 萬筆資料上，搜尋指令從約 1,150 毫秒降到約 12 毫秒，約快 100 倍，但必須同時改寫指令並建立索引，只做其中一項都沒有效果。有效的索引中保留索引 C；並於依地點、依類別的頁面再加兩個專用的部分索引 D，冷門項目與各地點、各類別的招領數也能降到數毫秒。限制是測試資料由原始物品複製產生，關鍵字的命中數比真實資料集中，且測量都在資料已進快取的狀態。最終建立的索引如下：
 
-搜尋 API 每次還會執行一句 `SELECT COUNT(*) FROM (SELECT 1 … LIMIT 1001)` 計算總筆數。它沒有 `ORDER BY`，不能靠索引順序提早停止，在所有索引設計下都仍需約 1,150 毫秒；改寫為先在招領中的物品上篩選關鍵字的寫法可降到約 130 到 180 毫秒，但剩下的時間花在逐筆 `ILIKE` 比對，索引已無幫助。
+#code("indexes.sql")
 
-整體而言，在 100 萬筆資料上，搜尋指令的頁面查詢從約 1,150 毫秒降到約 12 毫秒，靠的是改寫指令與建立依 `record_time` 排序的索引兩件事一起做，只做其中一件都沒有效果。限制是：新資料由真實物品模板產生，關鍵字的命中數比真實的更集中；測量都在資料已進快取的狀態；分頁的總筆數查詢仍受限於兩字關鍵字的比對成本。
