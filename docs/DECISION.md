@@ -184,3 +184,109 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 - `test_authority_items.py::test_detail_includes_history_listings_and_preserve_deadline`
 - `test_authority_sessions.py::test_sellable_list`
 - `test_events.py` 的 `SEED_SESSION_END` 改成 `datetime(2027, 1, 6, 15, 59, 59, tzinfo=UTC)`，註解也一起改。目前還會通過，12/7 起會失敗。
+
+## 搜尋與依地點、依類別查詢的效能改寫（2026-12-08，報告 3.3）
+
+> 狀態：**後端尚未修改，請後端依下方「後端要改的 SQL」更新 `where_clause()`。** DB 端已完成（2026-12-08）：`db/schema.sql` 已加入三個索引（尚未 commit），Supabase 與本機 Docker 資料庫都已建立。**兩邊必須同時完成，只做其中一邊沒有效果**（以關鍵字搜尋為例，只有索引、後端仍是原寫法時，查詢仍約 1,150 毫秒）。
+
+### 背景
+
+報告 3.3 在 100 萬筆 `ITEM` 上分析遺失物搜尋（`GET /api/items`，關鍵字「保溫」、黑色、招領中，依登記時間取前 20 筆）。原寫法約 1,150 毫秒，改寫 SQL 並建立索引後約 12 毫秒：
+
+| 索引設計 | 原寫法 | 只改關鍵字比對 | 關鍵字與狀態都改 |
+|---|---:|---:|---:|
+| 無索引 | 1,161.9 | 1,116.6 | 1,106.9 |
+| 組合索引 `(current_status, record_time DESC, item_id DESC)` | 1,138.1 | 1,141.0 | 11.5 |
+| 部分索引（招領中） | 1,154.2 | 11.9 | 11.7 |
+
+單位為毫秒，21 次中位數；測試方法、原始數字與重現步驟見 [`analysis/`](../analysis/)。目前的資料量（約 1.7 萬筆）不論有沒有改寫都約 11 毫秒，沒有差別，這些改動是為了資料量成長後的情況。
+
+### 後端要改的 SQL（`backend/app/item_search.py` 的 `where_clause()`）
+
+以下為後端要做的修改，**後端尚未實作**（DB 端為了驗證曾暫時套用同樣的改寫，已還原）。`where_clause()` 由 `GET /api/items`、`GET /api/authority/items`、`GET /api/admin/items` 共用，兩項改寫都不改變回傳結果。
+
+1. **關鍵字條件：把跨表的 `t.name ILIKE` 改成類別代碼比對**
+
+   ```diff
+   -                "(i.name ILIKE %s OR i.description ILIKE %s"
+   -                " OR i.location_description ILIKE %s OR t.name ILIKE %s)"
+   +                "(i.name ILIKE %s OR i.description ILIKE %s OR i.location_description ILIKE %s"
+   +                " OR i.type_id = ANY(ARRAY(SELECT type_id FROM type WHERE name ILIKE %s)))"
+   ```
+
+   - `t.name` 屬於另一張表，整個 `OR` 要等 JOIN 之後才能判斷，planner 只能從黑色物品等其他條件出發，索引派不上用場。改後四個條件都在 `item` 上，可以沿索引由新到舊讀取、湊滿 20 筆就停。
+   - 結果相同：`item.type_id` 是 `NOT NULL` 外鍵，`LEFT JOIN type` 必有一筆，「類別名稱符合」與「`type_id` 在名稱符合的類別中」等價。`type` 只有 23 筆，子查詢只執行一次。
+   - 參數仍是四個相同的比對字串（`args += [pattern, pattern, pattern, pattern]` 不用改）。`ITEM_FROM` 的 `LEFT JOIN type` 保留（`SUMMARY_COLUMNS` 仍用 `t.name`、`t.max_claim_days`）。
+
+2. **單一值用 `=`，多個值才用 `ANY`**（`authority_ids`、`type_ids`、`building_ids`、`statuses`）
+
+   ```diff
+   -    if filters.authority_ids:
+   -        conditions.append(sql.SQL("i.authority_id = ANY(%s)"))
+   -        args.append(list(filters.authority_ids))
+   -    if filters.type_ids: ...（type_ids、building_ids、statuses 同樣的寫法）
+   +    def in_values(column: str, values: tuple[str, ...]) -> None:
+   +        # 只選一個值時用 =，讓 (欄位, 排序欄位) 的索引能依序讀取；多個值才用 ANY
+   +        if len(values) == 1:
+   +            conditions.append(sql.SQL(column + " = %s"))
+   +            args.append(values[0])
+   +        elif values:
+   +            conditions.append(sql.SQL(column + " = ANY(%s)"))
+   +            args.append(list(values))
+   +
+   +    in_values("i.authority_id", filters.authority_ids)
+   +    in_values("i.type_id", filters.type_ids)
+   +    in_values("i.found_building_id", filters.building_ids)
+   +    in_values("i.current_status", filters.statuses)
+   ```
+
+   - 前端預設的「招領中」、依地點、依類別的頁面都只帶單一值，原本卻也寫成 `ANY('{claiming}')`。我們推測 `ANY(陣列)` 可能含多個值，planner 無法確定索引的順序就是排序結果，因此不採用索引的順序；單一值的 `=` 則明確。實測：只改關鍵字、狀態仍用 `ANY` 時，組合索引退回約 1,140 毫秒，部分索引不受影響。
+   - 傳給 `column` 的都是程式內固定的欄位名稱，使用者輸入仍只以 `%s` 參數傳入，不會有 SQL 注入問題。
+
+
+### 資料庫要改的（`db/schema.sql`）
+
+1. **加入三個招領中的部分索引**，放在 `item_colors` 之後、「逾期販售」之前：
+
+   ```sql
+   -- 招領中物品的部分索引（報告 3.3）：只包含 current_status = 'claiming'（約 6%）。
+   -- 搜尋、依地點、依類別的列表與招領數都靠這三個索引；
+   -- 查詢的狀態條件必須是單一值 current_status = 'claiming'（見 backend/app/item_search.py）。
+   CREATE INDEX idx_item_claiming_record
+       ON item (record_time DESC, item_id DESC)
+       WHERE current_status = 'claiming';
+
+   CREATE INDEX idx_item_claiming_building
+       ON item (found_building_id, record_time DESC, item_id DESC)
+       WHERE current_status = 'claiming';
+
+   CREATE INDEX idx_item_claiming_type
+       ON item (type_id, record_time DESC, item_id DESC)
+       WHERE current_status = 'claiming';
+   ```
+
+   同樣的語法也放在 [`docs/LostAndFound_report/assets/code/indexes.sql`](LostAndFound_report/assets/code/indexes.sql)。
+
+2. **已存在的資料庫要另外執行**（`schema.sql` 只在新建資料庫時執行）：
+   - Supabase：已於 2026-12-08 建立三個索引。（做法：在 SQL Editor 執行上面三個 `CREATE INDEX`，再執行 `ANALYZE item;`；資料量很大時改用 `CREATE INDEX CONCURRENTLY`，不能放在交易裡。）
+   - 本機 Docker：**請大家記得補上索引。** `schema.sql` 只在建立資料庫時執行，已存在的本機資料庫不會自動多出索引；請重新初始化（`docker compose down -v && docker compose up -d --wait`，會清掉本機資料），或在 `lostfound` 與 `lostfound_seed`（整合測試的範本）執行上面三個 `CREATE INDEX`。
+   - 整合測試的範本資料庫（`lostfound_seed`）由 `schema.sql` 建立，重新建立後自動包含索引。
+
+3. **不建立**：
+   - 組合索引 `(current_status, record_time DESC, item_id DESC)`：效能與部分索引相同，但大小約 24 倍（56 MB 對 2.3 MB），而且狀態寫成 `ANY` 時失效，領回時的寫入成本也較高。
+   - `pg_trgm` 全文索引、覆蓋索引、不分狀態的 `record_time` 索引等：報告測過，沒有額外好處或效果不好。
+   - [`index-proposal.md`](index-proposal.md)「效能：遺失物查詢」表格中 `item` 的索引建議，由本節取代；Authority 管理、Member、排程、Admin 紀錄等其他索引建議報告沒有分析，維持待討論。
+
+4. **索引大小與寫入成本**（100 萬筆）：三個索引約 2.3 MB、2.8 MB、2.8 MB。新登記物品的寫入約慢 1.2 倍，物品被領回（離開招領中）幾乎沒有額外成本。
+
+### 驗證
+
+- DB 端暫時套用上述後端改寫（已還原），經後端實際的路徑（psycopg 參數綁定）在 100 萬筆資料上量測 `search_items()`，加上三個索引後：招領中第 1 頁約 15 毫秒、熱門建築物（`BD014`）約 6 毫秒、冷門建築物（`BD612`，12 筆）約 1.6 毫秒、冷門類別（`TYPE06`）約 2.2 毫秒；關鍵字搜尋的頁面查詢約 13 毫秒。
+- 整合測試（DB 端暫時套用上述後端改寫，並以新的 `schema.sql` 建立範本資料庫）：455 個通過、6 個失敗。6 個失敗都是本文件前面已記載、寫死 seed 資料的測試（`SESSION49001` 結束時間的 4 個、`overdue_pending` 與 `waiting_disposal` 件數的 1 個、場次總數的 1 個），失敗只是預期值過期（例如件數 131 正好等於記載的 `102 + 29`），與索引及 SQL 改寫無關；更新預期值後應可通過。後端正式修改後請再跑一次。
+- 驗證索引有被使用：`EXPLAIN (ANALYZE, BUFFERS)` 應出現 `Index Scan using idx_item_claiming_record`（或 `_building`、`_type`）；100 萬筆的測試資料庫與測量查詢見 [`analysis/README.md`](../analysis/README.md)。
+
+### 注意
+
+- 部分索引只有在查詢條件恰好是單一的 `current_status = 'claiming'` 時才會被使用。狀態複選（例如 `claiming` 與 `overdue_pending`）仍走 `ANY`，不使用這些索引，速度維持原狀，不會更慢。若狀態字串日後更名，部分索引的條件也要同步修改。
+- **帶關鍵字的搜尋，分頁總筆數的 `COUNT` 查詢仍然慢。** 在後端實際量測，頁面查詢約 13 毫秒，但 `COUNT` 前 10 次約 1.1 到 1.8 秒，第 11 次起降到約 0.12 到 0.18 秒。我們推測是 psycopg 自動 prepare 之後 PostgreSQL 改用了不同的執行計畫，原因未深入分析；連線池中每條連線各自累計次數，所以實際延遲會因連線與執行次數而異。報告 3.3 以 `psql` 寫死參數量到的是前者的約 1,150 毫秒。若要穩定降低，可考慮把 `COUNT` 改寫成先在招領中的物品上篩選關鍵字的寫法（報告測得約 130 到 180 毫秒），這需要另外修改 `pagination.fetch_page()`，這次先不處理。
+- 目前資料量小（約 1.7 萬筆），這些改動上線後不會有可感知的差異，主要是為了資料量成長。

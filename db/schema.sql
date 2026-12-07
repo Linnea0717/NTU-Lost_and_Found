@@ -93,6 +93,18 @@ CREATE TABLE item_reclaimed (
   reclaimed_time         TIMESTAMPTZ NOT NULL
 );
 
+-- 招領中物品的部分索引（報告 3.3、docs/DECISION.md）：只包含 current_status = 'claiming'（約 6%）。
+-- 搜尋、依地點、依類別的列表與招領數都靠這三個索引；
+-- 查詢的狀態條件必須是單一值 current_status = 'claiming'（見 backend/app/item_search.py）。
+CREATE INDEX idx_item_claiming_record
+  ON item (record_time DESC, item_id DESC)
+  WHERE current_status = 'claiming';
+CREATE INDEX idx_item_claiming_building
+  ON item (found_building_id, record_time DESC, item_id DESC)
+  WHERE current_status = 'claiming';
+CREATE INDEX idx_item_claiming_type
+  ON item (type_id, record_time DESC, item_id DESC)
+  WHERE current_status = 'claiming';
 -- ---------- 逾期販售 ----------
 CREATE TABLE selling_session (
   session_id    VARCHAR(12) PRIMARY KEY,
