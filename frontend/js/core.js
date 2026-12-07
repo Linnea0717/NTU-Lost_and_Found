@@ -160,7 +160,8 @@ const finishLogin = d => { setToken(d.token); location.href = ROLE_PAGE[d.user.r
 
 /* ---------------- UI helpers ---------------- */
 const $ = s => document.querySelector(s);
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.hidden=false; clearTimeout(t._h); t._h=setTimeout(()=>t.hidden=true,2600); }
+/* 顯示時間依字數加長（每字 0.25 秒，至少 4 秒），長一點的訊息也來得及看完 */
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.hidden=false; clearTimeout(t._h); t._h=setTimeout(()=>t.hidden=true, Math.max(4000, String(msg).length*250)); }
 /* 對話框：onOk(fd, form) 可回傳 Promise；回傳 false 時不關閉；丟出 ApiError 時把錯誤顯示在表單上、不關閉（409 除外）。
    成功後關閉並重新取得畫面資料 */
 function modal(title, body, onOk, okText='確認'){
