@@ -243,7 +243,7 @@ function filterBar(q, statuses, base){
     <div class="filter-row">
       <div class="filter-chips">${activeChips(q, base)}</div>
       <div class="filter-search">
-        <input name="q" value="${esc(q.q||'')}" placeholder="查詢：名稱、描述、地點、類別" aria-label="關鍵字查詢">
+        <input name="q" value="" data-cur="${esc(q.q||'')}" placeholder="查詢：名稱、描述、地點、類別" aria-label="關鍵字查詢">
         <button class="btn primary sm">查詢</button>
       </div>
     </div>
@@ -274,7 +274,9 @@ function activeChips(q, base){
 }
 function bindFilter(base){
   const f = $('#filter'); if(!f) return;
-  f.onsubmit = e => { e.preventDefault(); const p = formQuery(f); go(base + (p?'?'+p:'')); };
+  /* 查詢後關鍵字改顯示在上方標籤、輸入框清空；輸入框空白時（例如只套用進階篩選）沿用目前的關鍵字 */
+  f.onsubmit = e => { e.preventDefault(); const kw = f.elements.q; if(!kw.value.trim()) kw.value = kw.dataset.cur;
+    const p = formQuery(f); go(base + (p?'?'+p:'')); };
   bindMsel(f);
   $('#clear-filter').onclick = () => go(base);
 }
