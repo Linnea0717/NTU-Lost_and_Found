@@ -16,6 +16,9 @@
      - 未領回者在登記後 max_claim_days + 1 天逾期：販售類先 overdue_pending，保存天數（sell_rule）後
        waiting_disposal，再 1 到 14 天 disposed；待決定類（TYPE23）為 1 到 30 天後 waiting_disposal，
        再 1 到 14 天 disposed；其他類直接 waiting_disposal，再 1 到 30 天 disposed。
+     - 轉換時間：由日期自動轉換者（overdue_pending、販售類與其他類的 waiting_disposal）為 00:00（登記時間本身為
+       00:00，加整數天）；authority 手動轉換者（TYPE23 的 waiting_disposal、disposed）為 8 到 17 點的隨機時間；
+       reclaimed 的時間為登記時間加領回延遲。
      - 任何轉換的時間晚於「現在」者不發生，物品停在前一個狀態。
   4. item_id 為 ITEM3000000 起的流水號（真實資料最大為 ITEM2302636，不會衝突）。
 固定亂數種子，重跑結果相同。
@@ -107,7 +110,7 @@ def main():
         w[n].writerow(header)
 
     def tod(dt):
-        """某日的隨機時間（8 到 17 點），用於 disposed 的時間。"""
+        """某日的隨機時間（8 到 17 點），用於 authority 手動轉換的時間（TYPE23 的 waiting_disposal、disposed）。"""
         return dt.replace(hour=rnd.randint(8, 17), minute=rnd.randint(0, 59))
 
     n_new = TARGET_ITEMS - len(items)
@@ -148,7 +151,7 @@ def main():
                             hist.append((disp, "disposed"))
                 elif action == "pending":
                     hist.append((overdue, "overdue_pending"))
-                    wait = overdue + rnd.randint(1, 30) * day
+                    wait = tod(overdue + rnd.randint(1, 30) * day)
                     if wait <= now:
                         hist.append((wait, "waiting_disposal"))
                         disp = tod(wait + rnd.randint(1, 14) * day)

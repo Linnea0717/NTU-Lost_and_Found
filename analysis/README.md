@@ -2,7 +2,7 @@
 
 | 檔案 | 內容 |
 |---|---|
-| [`perf_search_items.sql`](perf_search_items.sql) | 所有測量用的查詢（Q01 到 Q21）與寫入成本測試（W1、W2） |
+| [`perf_search_items.sql`](perf_search_items.sql) | 所有測量用的查詢（Q01 到 Q19）與寫入成本測試（W1、W2） |
 | [`perf_results.md`](perf_results.md) | 報告各表格的原始數字與測試條件 |
 | `README.md` | 本檔，重現步驟 |
 
@@ -106,7 +106,6 @@ foreach ($q in $queries) {
 |---|---|
 | Q01 到 Q05 | A、B、C |
 | Q06 到 Q19 | A、B、C、D |
-| Q20、Q21 | 只建立 `idx_item_authority_record` |
-| W1、W2（寫入成本） | 沒有索引、只建 B、只建 C，各測 5 次（每次測量前重建索引並 `VACUUM item`） |
+| W1、W2（寫入成本） | 沒有索引、只建 B、只建 C，三種設計輪流測 9 輪（每次測量前重建索引並 `VACUUM item`） |
 
 W1（新登記物品）與 W2（物品被領回）要在 `psql` 中用 `\timing` 看時間（檔案內已包含），每次都會 `ROLLBACK`，不會留下資料。

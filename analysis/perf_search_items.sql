@@ -9,7 +9,7 @@
 -- 最後的 W1、W2 是寫入成本測試，都在交易中處理 20,000 筆後 ROLLBACK，不會留下資料。
 
 
--- Q01 表 2：搜尋指令，原寫法（3.2 節 search_items.sql）
+-- Q01 表 2：搜尋指令，原寫法（改寫前，報告 assets/code/search_items.sql）
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT i.item_id, i.name, t.name AS type_name,
        ARRAY(SELECT c.color_name
@@ -201,8 +201,8 @@ SELECT COUNT(*) FROM (SELECT 1 FROM item i WHERE i.current_status = 'claiming' A
 
 -- W1 寫入成本：新登記 20,000 筆物品（新登記的物品一開始都是招領中），在交易中插入後 ROLLBACK。
 -- W2 寫入成本：把 20,000 筆招領中的物品改為已領回，在交易中更新後 ROLLBACK（要更新的 id 事先挑好，不計入時間）。
---    兩者皆以 psql 的 \timing 取得時間（取 5 次中位數）；每次測量前先刪除所有索引、重建要測的設計
---    （無索引、只建 B、只建 C）並執行 VACUUM item。
+--    兩者皆取該指令的執行時間（psql 可用 \timing）；三種設計（無索引、只建 B、只建 C）輪流測 9 輪取中位數，
+--    每次測量前先刪除所有索引、重建要測的設計並執行 VACUUM item。
 \timing on
 BEGIN;
 INSERT INTO item (item_id, name, type_id, description, found_time, record_time, found_building_id,
