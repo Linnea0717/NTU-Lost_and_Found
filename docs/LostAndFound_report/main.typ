@@ -835,7 +835,7 @@ BCNF 要求關聯中每一個非平凡（non-trivial）的功能相依 $X -> Y$�
 
 訪客與會員可以依關鍵字、類別、顏色、拾獲建築物、樓層、拾獲日期與物品狀態搜尋遺失物。以下為搜尋關鍵字「保溫」、黑色、招領中物品的指令（欄位清單有節錄），執行結果如 @tab:search-result。
 
-#code("search_items.sql")
+#code("search_items_rewritten.sql")
 
 #figure(
   kind: table,
