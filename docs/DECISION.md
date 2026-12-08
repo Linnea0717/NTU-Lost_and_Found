@@ -187,7 +187,7 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 
 ## 搜尋與依地點、依類別查詢的效能改寫（2026-12-08，報告 3.3）
 
-> 狀態：**後端尚未修改，請後端依下方「後端要改的 SQL」更新 `where_clause()`。** DB 端已完成（2026-12-08）：`db/schema.sql` 已加入三個索引（尚未 commit），Supabase 與本機 Docker 資料庫都已建立。**兩邊必須同時完成，只做其中一邊沒有效果**（以關鍵字搜尋為例，只有索引、後端仍是原寫法時，查詢仍約 1,150 毫秒）。
+> 狀態：已實作（2026-12-08）。DB 端：`db/schema.sql` 已加入三個索引，Supabase 與本機 Docker 資料庫都已建立。後端：`where_clause()` 已依下方「後端要改的 SQL」修改。兩邊必須同時完成才有效果（以關鍵字搜尋為例，只有索引、後端仍是原寫法時，查詢仍約 1,150 毫秒）。
 
 ### 背景
 
@@ -201,9 +201,9 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 
 單位為毫秒，21 次中位數；測試方法、原始數字與重現步驟見 [`analysis/`](../analysis/)。目前的資料量（約 1.7 萬筆）不論有沒有改寫都約 11 毫秒，沒有差別，這些改動是為了資料量成長後的情況。
 
-### 後端要改的 SQL（`backend/app/item_search.py` 的 `where_clause()`）
+### 後端的 SQL 改寫（`backend/app/item_search.py` 的 `where_clause()`）
 
-以下為後端要做的修改，**後端尚未實作**（DB 端為了驗證曾暫時套用同樣的改寫，已還原）。`where_clause()` 由 `GET /api/items`、`GET /api/authority/items`、`GET /api/admin/items` 共用，兩項改寫都不改變回傳結果。
+後端已於 2026-12-08 依下列兩項修改，單一值與多個值的判斷寫在 `in_values()`。`where_clause()` 由 `GET /api/items`、`GET /api/authority/items`、`GET /api/admin/items` 共用，兩項改寫都不改變回傳結果。
 
 1. **關鍵字條件：把跨表的 `t.name ILIKE` 改成類別代碼比對**
 
@@ -282,7 +282,7 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 ### 驗證
 
 - DB 端暫時套用上述後端改寫（已還原），經後端實際的路徑（psycopg 參數綁定）在 100 萬筆資料上量測 `search_items()`，加上三個索引後：招領中第 1 頁約 15 毫秒、熱門建築物（`BD014`）約 6 毫秒、冷門建築物（`BD612`，12 筆）約 1.6 毫秒、冷門類別（`TYPE06`）約 2.2 毫秒；關鍵字搜尋的頁面查詢約 13 毫秒。
-- 整合測試（DB 端暫時套用上述後端改寫，並以新的 `schema.sql` 建立範本資料庫）：455 個通過、6 個失敗。6 個失敗都是本文件前面已記載、寫死 seed 資料的測試（`SESSION49001` 結束時間的 4 個、`overdue_pending` 與 `waiting_disposal` 件數的 1 個、場次總數的 1 個），失敗只是預期值過期（例如件數 131 正好等於記載的 `102 + 29`），與索引及 SQL 改寫無關；更新預期值後應可通過。後端正式修改後請再跑一次。
+- 整合測試（DB 端暫時套用上述後端改寫，並以新的 `schema.sql` 建立範本資料庫）：455 個通過、6 個失敗。6 個失敗都是本文件前面已記載、寫死 seed 資料的測試（`SESSION49001` 結束時間的 4 個、`overdue_pending` 與 `waiting_disposal` 件數的 1 個、場次總數的 1 個），失敗只是預期值過期（例如件數 131 正好等於記載的 `102 + 29`），與索引及 SQL 改寫無關；後端修改後已更新這 6 個測試的預期值，並以重新初始化的本機資料庫執行：461 個全部通過。
 - 驗證索引有被使用：`EXPLAIN (ANALYZE, BUFFERS)` 應出現 `Index Scan using idx_item_claiming_record`（或 `_building`、`_type`）；100 萬筆的測試資料庫與測量查詢見 [`analysis/README.md`](../analysis/README.md)。
 
 ### 注意

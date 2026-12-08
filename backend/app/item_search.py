@@ -170,6 +170,21 @@ def escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def in_values(column: str, values: tuple[str, ...]) -> tuple[sql.Composable, Any]:
+    """「column 等於 values 任一值」的條件與其 %s 的值；values 不可為空。
+
+    只有一個值時用 =，多個值才用 = ANY(陣列)。`欄位 = 值` 讓 planner 知道該欄位在結果中是
+    定值，(欄位, record_time DESC, item_id DESC) 的索引順序因此等於 ORDER BY 的順序，
+    可以沿索引讀取、湊滿一頁就停止；`= ANY` 即使陣列只有一個值，planner 也不視為定值，
+    只能讀出全部符合的物品再排序（報告 3.3、docs/DECISION.md）。
+
+    column 只傳入程式內固定的欄位名稱，使用者輸入仍只以 %s 參數傳入。
+    """
+    if len(values) == 1:
+        return sql.SQL("{} = %s").format(sql.SQL(column)), values[0]
+    return sql.SQL("{} = ANY(%s)").format(sql.SQL(column)), list(values)
+
+
 def where_clause(filters: ItemFilters) -> tuple[sql.Composable, list[Any]]:
     """把篩選條件組成 WHERE 子句（沒有條件時為空），回傳 (子句, %s 的值)。
 
@@ -179,30 +194,28 @@ def where_clause(filters: ItemFilters) -> tuple[sql.Composable, list[Any]]:
     args: list[Any] = []
 
     if filters.q is not None:
+        # 類別名稱先在 type（23 筆）找出類別代碼，再比對 i.type_id，四個條件都只用到 item：
+        # 寫成 t.name ILIKE 時整個 OR 要等 JOIN type 之後才能判斷，無法沿索引讀取。
+        # item.type_id 是 NOT NULL 的 FK，兩種寫法的結果相同；ARRAY(...) 只執行一次
         conditions.append(
             sql.SQL(
-                "(i.name ILIKE %s OR i.description ILIKE %s"
-                " OR i.location_description ILIKE %s OR t.name ILIKE %s)"
+                "(i.name ILIKE %s OR i.description ILIKE %s OR i.location_description ILIKE %s"
+                " OR i.type_id = ANY(ARRAY(SELECT type_id FROM type WHERE name ILIKE %s)))"
             )
         )
         pattern = f"%{escape_like(filters.q)}%"
         args += [pattern, pattern, pattern, pattern]  # 四個 %s 都是同一個比對字串
 
-    if filters.authority_ids:
-        conditions.append(sql.SQL("i.authority_id = ANY(%s)"))
-        args.append(list(filters.authority_ids))
-
-    if filters.type_ids:
-        conditions.append(sql.SQL("i.type_id = ANY(%s)"))
-        args.append(list(filters.type_ids))
-
-    if filters.building_ids:
-        conditions.append(sql.SQL("i.found_building_id = ANY(%s)"))
-        args.append(list(filters.building_ids))
-
-    if filters.statuses:
-        conditions.append(sql.SQL("i.current_status = ANY(%s)"))
-        args.append(list(filters.statuses))
+    for column, values in (
+        ("i.authority_id", filters.authority_ids),
+        ("i.type_id", filters.type_ids),
+        ("i.found_building_id", filters.building_ids),
+        ("i.current_status", filters.statuses),
+    ):
+        if values:
+            condition, arg = in_values(column, values)
+            conditions.append(condition)
+            args.append(arg)
 
     if filters.floor is not None:
         conditions.append(sql.SQL("upper(i.found_floor) = upper(%s)"))
