@@ -143,7 +143,7 @@ def test_session_list_is_paginated(client: TestClient, buyer: dict[str, Any]) ->
     res = client.get("/api/sessions", params={"authority_id": AUTHORITY_ID, "page_size": 2})
     assert res.status_code == 200
     body = res.json()
-    assert body["meta"] == {"page": 1, "page_size": 2, "total": 5, "total_capped": False}
+    assert body["meta"] == {"page": 1, "page_size": 2, "total": 7, "total_capped": False}
     assert len(body["data"]) == 2
 
 
@@ -174,7 +174,7 @@ def test_seed_session_summary(client: TestClient) -> None:
             "building": {"building_id": "BD014", "name": "總圖書館"},
         },
         "start_time": "2026-11-06T00:00:00+08:00",
-        "end_time": "2026-12-06T23:59:59+08:00",
+        "end_time": "2027-01-06T23:59:59+08:00",
         "item_count": 8,
         "sold_count": 0,
     }

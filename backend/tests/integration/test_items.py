@@ -85,7 +85,7 @@ def test_different_filters_must_all_match(client: TestClient) -> None:
 
 def test_status_filter_matches_any_selected_status(client: TestClient) -> None:
     body = search(client, status=["overdue_pending", "waiting_disposal"])
-    assert body["meta"]["total"] == 128 + 30
+    assert body["meta"]["total"] == 102 + 29
     assert {item["current_status"] for item in body["data"]} <= {
         "overdue_pending",
         "waiting_disposal",

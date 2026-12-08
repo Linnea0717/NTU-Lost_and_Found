@@ -181,7 +181,7 @@ def test_detail_includes_history_listings_and_preserve_deadline(
             {
                 "session_id": "SESSION49001",
                 "start_time": "2026-11-06T00:00:00+08:00",
-                "end_time": "2026-12-06T23:59:59+08:00",
+                "end_time": "2027-01-06T23:59:59+08:00",
                 "selling_name": "20000mAh 白色行動電源",
                 "price": 200,
             }

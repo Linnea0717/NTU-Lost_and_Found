@@ -129,9 +129,9 @@ def test_list_without_conditions_is_not_recorded(
     assert recorded == []
 
 
-# SESSION49001（16_selling_session.csv）：2026-11-06 00:00 至 2026-12-06 23:59:59，臺北時間
+# SESSION49001（16_selling_session.csv）：2026-11-06 00:00 至 2027-01-06 23:59:59，臺北時間
 SEED_SESSION_START = datetime(2026, 11, 5, 16, 0, tzinfo=UTC)
-SEED_SESSION_END = datetime(2026, 12, 6, 15, 59, 59, tzinfo=UTC)
+SEED_SESSION_END = datetime(2027, 1, 6, 15, 59, 59, tzinfo=UTC)
 
 
 def test_view_listing_records_snapshot(client: TestClient, recorded: list[dict[str, Any]]) -> None:

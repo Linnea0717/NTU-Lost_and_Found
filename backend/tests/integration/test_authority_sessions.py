@@ -645,7 +645,7 @@ def test_sellable_list(client: TestClient, owner: dict[str, str], created: Creat
         {
             "session_id": STARTED_SESSION,
             "start_time": "2026-11-06T00:00:00+08:00",
-            "end_time": "2026-12-06T23:59:59+08:00",
+            "end_time": "2027-01-06T23:59:59+08:00",
         }
     ]
     assert by_id[pending_type]["overdue_action"] == "pending"
