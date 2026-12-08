@@ -187,6 +187,33 @@ CREATE TABLE notification (
   notify_date      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (track_id, item_id)
 );
+-- ---------- 其他索引（報告 3.3、docs/DECISION.md）----------
+-- 管理者系統紀錄：每個來源依時間由新到舊讀取，再合併取前 N 筆（backend/app/logs.py）
+CREATE INDEX idx_item_status_update
+  ON item_status (last_update_time DESC, item_id DESC);
+CREATE INDEX idx_item_reclaimed_time
+  ON item_reclaimed (reclaimed_time DESC, item_id DESC);
+CREATE INDEX idx_sales_order_time
+  ON sales (order_time DESC, sale_id DESC);
+CREATE INDEX idx_sales_pickup_time
+  ON sales (pickup_time DESC, sale_id DESC)
+  WHERE pickup_time IS NOT NULL;
+CREATE INDEX idx_member_track_created
+  ON member_track (created_at DESC, track_id DESC);
+CREATE INDEX idx_notification_date
+  ON notification (notify_date DESC, notification_id DESC);
+-- 會員自己的領回與訂單紀錄
+CREATE INDEX idx_item_reclaimed_claimant
+  ON item_reclaimed (claimant_user_id, reclaimed_time DESC, item_id DESC)
+  WHERE claimant_user_id IS NOT NULL;
+CREATE INDEX idx_sales_buyer
+  ON sales (buyer_user_id, order_time DESC);
+-- 販售場次的物品與訂單（PostgreSQL 不會自動替外鍵欄位建索引）
+CREATE INDEX idx_selling_item_session
+  ON selling_item (session_id);
+CREATE INDEX idx_sales_session_status
+  ON sales (session_id, status);
+
 -- ---------- Row Level Security ----------
 -- 本系統由後端伺服器連線資料庫（不讓前端直接透過 Supabase Data API 存取），
 -- 因此所有表開啟 RLS 且不設 policy：anon / authenticated 一律無法存取，

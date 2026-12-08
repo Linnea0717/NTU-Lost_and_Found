@@ -275,9 +275,26 @@ Authority 只能處理自己保管的物品。選擇販售及選擇處置都必�
 3. **不建立**：
    - 組合索引 `(current_status, record_time DESC, item_id DESC)`：效能與部分索引相同，但大小約 24 倍（56 MB 對 2.3 MB），而且狀態寫成 `ANY` 時失效，領回時的寫入成本也較高。
    - `pg_trgm` 全文索引、覆蓋索引、不分狀態的 `record_time` 索引等：報告測過，沒有額外好處或效果不好。
-   - [`index-proposal.md`](index-proposal.md)「效能：遺失物查詢」表格中 `item` 的索引建議，由本節取代；Authority 管理、Member、排程、Admin 紀錄等其他索引建議報告沒有分析，維持待討論。
+   - [`index-proposal.md`](index-proposal.md)「效能：遺失物查詢」表格中 `item` 的索引建議，由本節取代。其他功能的建議已另行測試，見下方「其他索引」。
 
 4. **索引大小與寫入成本**（100 萬筆）：三個索引約 2.3 MB、2.8 MB、2.8 MB。新登記物品的寫入約慢 1.2 倍，物品被領回（離開招領中）幾乎沒有額外成本。
+
+### 其他索引（`index-proposal.md` 的其餘建議）
+依 `index-proposal.md` 的建議逐一測試，沿用後端實際的 SQL。資料表放大到：販售場次 3,008、場次物品 300,101、訂單 150,059、追蹤 100,262、通知 300,935 筆（物品 100 萬筆）。取「查詢明顯變快（約 5 倍以上），且放大後的絕對時間仍有感」的建立；資料量小、沒有改善的不建立。
+
+| 索引（皆已寫入 `db/schema.sql`） | 對應功能 | 執行時間（毫秒） |
+| --- | --- | --- |
+| `item_status(last_update_time DESC, item_id DESC)`、`item_reclaimed(reclaimed_time DESC, item_id DESC)`、`sales(order_time DESC, sale_id DESC)`、`sales(pickup_time DESC, sale_id DESC) WHERE pickup_time IS NOT NULL`、`member_track(created_at DESC, track_id DESC)`、`notification(notify_date DESC, notification_id DESC)` | 管理者系統紀錄 | 第 1 頁 585 → 1.9，第 50 頁 580 → 25 |
+| `item_reclaimed(claimant_user_id, reclaimed_time DESC, item_id DESC) WHERE claimant_user_id IS NOT NULL` | 會員的領回紀錄 | 149 → 1.9 |
+| `sales(buyer_user_id, order_time DESC)` | 會員的訂單 | 131 → 23 |
+| `selling_item(session_id)` | 場次的物品列表 | 42 → 1.6 |
+| `sales(session_id, status)` | 場次的訂單統計、逾期訂單釋放 | 管理者場次列表 769 → 427，釋放逾期訂單 41 → 4.9 |
+
+- 管理者系統紀錄是把六個來源各取前 N 筆再合併，六個索引缺一不可；只建物品相關兩個索引只快約 2 倍，其他來源仍要全表排序。
+- **不建立**：`member_track(user_id, created_at)`（8.6 → 1.7，絕對時間小）、`notification(track_id, notify_date)`（既有 `UNIQUE(track_id, item_id)` 已足夠）、`selling_session` 的時間索引（沒有改善）、`sales(order_time) WHERE pending_payment` 與 `member_track(expires_at)` 的排程用部分索引（原本就只要幾毫秒到十幾毫秒）、`item(record_time) WHERE claiming`（與 `idx_item_claiming_record` 重複）。
+- **`item(authority_id, …)` 暫不建立**：管理單位的物品列表（預設狀態為「全部」）要靠 `authority_id = %s` 才用得到索引（`(authority_id, record_time DESC, item_id DESC)` 可把約 166 毫秒降到約 1 毫秒），但目前後端用 `= ANY(%s)`，索引不會被選用。後端依上面的建議把單一值改成 `=` 之後再建立。`index-proposal.md` 建議的 `(authority_id, current_status, record_time DESC)` 在我的測試環境（PostgreSQL 18）有效，但 PostgreSQL 18 才有 skip scan，專案使用的 17 可能沒有同樣效果，所以沒有採用。
+- 注意：以上在本機 PostgreSQL 18、放大後的合成資料上量測，沒有在專案使用的 PostgreSQL 17 重測。
+- **Supabase 與本機 Docker 需要補建**：請執行 `db/schema.sql` 中「其他索引」區塊的 10 個 `CREATE INDEX`，再對各表執行 `ANALYZE`。
 
 ### 驗證
 
