@@ -65,6 +65,7 @@ def item_summary(row: DictRow) -> Json:
         "name": row["name"],
         "type": type_ref(row),
         "colors": row["colors"],
+        "description": row["description"],
         "found_time": row["found_time"],
         "record_time": row["record_time"],
         "found_building": building_ref(row["found_building_id"], row["found_building_name"]),
@@ -78,8 +79,7 @@ def item_summary(row: DictRow) -> Json:
 def item_detail(row: DictRow) -> Json:
     """ItemDetail：公開的物品詳情，不含領回者資料與狀態歷程。"""
     return {
-        **item_summary(row),  # ** 展開 ItemSummary 的所有欄位，再加上以下兩個
-        "description": row["description"],
+        **item_summary(row),  # ** 展開 ItemSummary 的所有欄位（含 description），再加上 location_description
         "location_description": row["location_description"],
     }
 

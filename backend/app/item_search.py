@@ -35,6 +35,7 @@ SUMMARY_COLUMNS = sql.SQL(
     """
     i.item_id, i.name,
     i.type_id, t.name AS type_name,
+    i.description,
     ARRAY(
         SELECT c.color_name
         FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
@@ -262,10 +263,10 @@ def search_items(
 
 
 def fetch_item(cur: Cursor[DictRow], item_id: str) -> DictRow | None:
-    """單一物品：SUMMARY_COLUMNS 加上 description、location_description，交給 formats.item_detail()。"""
+    """單一物品：SUMMARY_COLUMNS 加上 location_description，交給 formats.item_detail()。"""
     cur.execute(
         sql.SQL(
-            "SELECT {columns}, i.description, i.location_description {from_} WHERE i.item_id = %s"
+            "SELECT {columns}, i.location_description {from_} WHERE i.item_id = %s"
         ).format(columns=SUMMARY_COLUMNS, from_=ITEM_FROM),
         (item_id,),
     )
