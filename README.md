@@ -1,116 +1,159 @@
-# NTU-Lost_and_Found
+# NTU Lost & Found：臺大整合式失物招領平台
 
-NTU Lost & Found：臺大整合式失物招領平台（資料庫管理 115-1 期末專案，第一組）。
+資料庫管理（115-1）期末專案，第一組：方婷、劉羿岑、簡立佩、李贊韻。
 
-## 資料庫
+臺大的失物招領資訊分散在總圖、駐警隊、學生活動中心、各系館等單位。本系統把各單位登記的拾獲物品集中在同一個網站，並提供逾期物品的販售功能：
 
-- 關聯式資料庫：PostgreSQL（Supabase），schema 在 `db/schema.sql`
-- NoSQL：MongoDB Atlas，資料庫 `lost_and_found`，collection `user_event`（使用者行為紀錄：`search` 搜尋、`view_listing` 瀏覽販售商品）
+- **訪客／會員**：依地點、類別、顏色、關鍵字搜尋拾獲物品；會員可以設定失物追蹤，有符合的新物品時收到通知信，也可以預約購買逾期物品（先搶先得，7 天內付款）。
+- **保管單位（Authority）**：登錄拾獲物品、登記領回、處理逾期物品（販售或處分）、建立販售場次並確認付款與取貨。
+- **系統管理員（Admin）**：維護物品類別的期限與處理規則、建築物與類別資料、帳號管理、查看全校物品與交易紀錄。
 
-### 建置
+| 元件 | 技術 |
+| --- | --- |
+| 前端 | HTML／CSS／JavaScript（`frontend/`），由後端一併提供 |
+| 後端 | Python 3.12、FastAPI（`backend/`），REST API + JWT |
+| 關聯式資料庫 | PostgreSQL 17（交易資料，19 張表） |
+| NoSQL 資料庫 | MongoDB（使用者行為紀錄：搜尋、瀏覽販售商品） |
+
+## 安裝與執行
+
+只需要安裝 [Docker Desktop](https://www.docker.com/products/docker-desktop/)（含 Docker Compose），以及用來產生密鑰的 Python 3。
+
+1. 下載專案：
+
+   ```bash
+   git clone https://github.com/Linnea0717/NTU-Lost_and_Found.git
+   cd NTU-Lost_and_Found
+   ```
+
+2. 建立設定檔，並自動填入兩組登入用的隨機密鑰（`JWT_SECRET`、`CLAIM_CODE_SECRET`）：
+
+   ```bash
+   cp .env.example .env
+   python3 -c "import re,secrets;p='.env';s=open(p).read();s=re.sub(r'^(JWT_SECRET|CLAIM_CODE_SECRET)=$',lambda m:m.group(1)+'='+secrets.token_urlsafe(32),s,flags=re.M);open(p,'w').write(s)"
+   ```
+
+3. 啟動資料庫與網站。第一次啟動會自動建表並匯入全部資料：
+
+   ```bash
+   docker compose up -d --build --wait
+   ```
+
+4. 開啟 <http://localhost:8001>，用下方的示範帳號登入。API 文件在 <http://localhost:8001/docs>。
+
+停止服務：`docker compose down`。若要清空資料、回到初始狀態：`docker compose down -v` 後再執行第 3 步。
+
+### 選用功能
+
+以下功能需要外部服務的金鑰，未設定時網站其他部分照常運作：
+
+| `.env` 變數 | 用途 | 未設定時 |
+| --- | --- | --- |
+| `MONGODB_URI` | 寫入搜尋、瀏覽紀錄到 MongoDB | 不記錄行為資料 |
+| `R2_*` | 上傳販售商品照片到 Cloudflare R2 | 無法上傳新照片（既有照片仍可顯示） |
+| `SMTP_*` | 寄送失物追蹤通知信 | 信件內容只印在後端 log（`docker compose logs web`） |
+
+改完 `.env` 後執行 `docker compose up -d` 套用。
+
+## 資料庫備份檔
+
+| 檔案 | 內容 |
+| --- | --- |
+| `db/schema.sql` | PostgreSQL 建表指令（含 constraint、index） |
+| `data/db_csv/` | PostgreSQL 19 張表的完整資料（CSV），用 `db/import_csv.sh` 匯入 |
+| `data/user_events.jsonl` | MongoDB `user_event` collection 的資料，用 `nosql/import_user_events.py` 匯入 |
+
+Docker 啟動時會自動匯入 PostgreSQL 的部分。若要匯入到其他 PostgreSQL（會先清空所有資料表）：
 
 ```bash
-pip install -r requirements.txt   # 匯入 PostgreSQL 另需 psql
-cp .env.example .env   # 填入 DATABASE_URL 與 MONGODB_URI
+psql "<連線字串>" -f db/schema.sql
+./db/import_csv.sh "<連線字串>"
 ```
 
-1. 在 PostgreSQL 執行 `db/schema.sql` 建表
-2. 匯入資料（備份檔即 `data/db_csv/`，會先清空目標資料庫的所有資料表再整批匯入）。匯入目標必須以參數指定，例如 `.env` 的 `DATABASE_URL`：
-   ```bash
-   ./db/import_csv.sh "$(grep '^DATABASE_URL=' .env | cut -d= -f2-)"
-   ```
-   本機 Docker 的資料庫在首次啟動時已自動匯入（見「本機資料庫」），不需執行這一步。
-3. 匯入 MongoDB 使用者行為紀錄並建立索引：
-   ```bash
-   python nosql/import_user_events.py
-   ```
-
-### 資料來源
-
-物品資料取自臺大公開的失物招領公告（校園公佈欄、總圖失物招領系統、學生活動中心、保健中心），經清理後匯入；領回、處分、追蹤與搜尋紀錄等無法公開取得的資料依常理生成。`data/db_csv/` 為 PostgreSQL 各資料表的資料，`data/user_events.jsonl` 為 MongoDB 的使用者行為紀錄。
-
-### NoSQL 分析範例
-
-近 30 天搜尋結果為 0 的熱門關鍵字與種類：
+MongoDB 的部分：在 `.env` 填入 `MONGODB_URI`（例如自己的 MongoDB Atlas 免費叢集）後執行：
 
 ```bash
-mongosh "$MONGODB_URI/lost_and_found" nosql/analysis.js
+pip install -r requirements.txt
+python nosql/import_user_events.py              # 匯入資料並建立索引
+mongosh "$MONGODB_URI/lost_and_found" nosql/analysis.js   # NoSQL 分析範例
 ```
 
-## 後端
+物品資料取自臺大公開的失物招領公告（校園公佈欄、總圖失物招領系統、學生活動中心、保健中心）；領回、販售、追蹤、搜尋紀錄等無法公開取得的資料依常理生成。
 
-FastAPI，同時提供 `frontend/` 的靜態頁面與 `/api/*`，前後端同源。需要 Python 3.12 以上，本機資料庫另需 Docker。
+## 示範帳號
+
+所有帳號由登入頁（右上角「登入」）登入，系統依角色自動進入對應頁面。
+
+| 角色 | 名稱 | 帳號 | 密碼 |
+| --- | --- | --- | --- |
+| Admin | 系統管理員 | `found-lost-admin@ntu.im` | `K7mQ2vN9pL4x` |
+| Authority | 總圖行政組 | `libexe@ntu.edu.tw` | `N8qT5wB3jL6m` |
+| Authority | 總圖一樓服務台 | `tul@ntu.edu.tw` | `F4xQ9mL2vK7n` |
+| Authority | 管理學院一號館（管一） | `manage.0043@ntu.edu.tw` | `Z6mH3qV8xB5n` |
+| Authority | 管理學院二號館（管二） | `manage@ntu.edu.tw` | `Y4rP7wK2nC9x` |
+| Authority | 駐警隊 | `police@ntu.edu.tw` | `V3mK7qP2xN8w` |
+| Authority | 第二學生活動中心（二活） | `acenter.0012@ntu.edu.tw` | `M9vC4kR7xP2j` |
+| Member | 曾郁婷 | `yuting1218@example.com` | `W4vL8qW2mN6x` |
+| Member | 林詩涵 | `shihan1224@example.com` | `C6mN2vP8xL4q` |
+| Member | 方品妍 | `pinyan1149@example.com` | `M7qW3nR9xP5k` |
+
+三位會員都有追蹤、領回或購買紀錄。也可以在網站上自行註冊新會員。
+
+## 使用示例
+
+1. **搜尋失物（不用登入）**：在「依地點搜尋」點地圖上的「總圖書館」，或在「拾獲物清單」用關鍵字「耳機」搜尋，點進物品可以看到保管單位與狀態。
+2. **失物追蹤（會員）**：登入會員，在「失物追蹤」新增條件（例如類別「錢包」、地點「管一」）。保管單位之後登記符合的物品時，系統會在每天 18:00 寄出通知。
+3. **登錄與領回（保管單位）**：登入總圖行政組，在「拾獲物管理」新增一筆拾獲物品，或對物品「登記領回」。會員可在右上角姓名進入的個人頁面「產生認領碼」，領回時輸入就會連結到會員帳號。
+4. **處理逾期物品（保管單位）**：總圖行政組的「逾期待處理」列出可上架販售的物品，可以在「拍賣會」建立場次並加入物品；「待丟棄」列出要處分的物品。
+5. **搶購與併行控制（兩個會員）**：「拍賣會」中的 `SESSION49001`（總圖一樓服務台，開放到 2027/1/6）目前可以購買。用一般視窗和無痕視窗分別登入兩位會員，同時預約同一件商品，只有一人會成功，另一人會看到商品已被預約。
+6. **確認付款（保管單位）**：登入總圖一樓服務台，在「交易」確認付款，物品變成「已售出」。
+7. **系統管理（Admin）**：在「保存天數」調整各類別的規則，在「使用者管理」新增保管單位帳號、停用帳號或重設密碼，在「管理總覽」查看全校物品與交易。
+
+## 專案結構
+
+```
+backend/    FastAPI 後端（API、交易與併行控制、排程）
+frontend/   前端頁面
+db/         schema.sql、資料匯入腳本、本機資料庫初始化
+data/       資料庫備份檔（db_csv/、user_events.jsonl）
+nosql/      MongoDB 匯入與分析腳本
+analysis/   效能分析（索引設計）的指令與結果
+docs/       API 規格（api.md）、期末報告原始檔與簡報素材
+```
+
+## 開發者說明
+
+以下不需要 Docker 架設網站時才用得到。
+
+### 不用 Docker 執行後端
+
+需要 Python 3.12 以上，PostgreSQL 可以用 `docker compose up -d --wait postgres` 只啟動資料庫：
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp -n .env.example .env            # 已依「資料庫」一節建立 .env 時不覆寫
-python -c "import secrets; print(secrets.token_urlsafe(32))"   # 執行兩次，結果分別填入 .env 的 JWT_SECRET、CLAIM_CODE_SECRET
-docker compose up -d --wait        # 本機 PostgreSQL，見「本機資料庫」；改連 Supabase 時略過並修改 DATABASE_URL
-uvicorn backend.app.main:app --reload
+uvicorn backend.app.main:app --reload    # http://localhost:8000
 ```
 
-開啟 http://localhost:8000/ 即為前端頁面，API 文件在 http://localhost:8000/docs。
-
-`.env` 的變數說明見 `.env.example`。必填的是 `DATABASE_URL`、`JWT_SECRET`、`CLAIM_CODE_SECRET`，缺少時後端無法啟動；其餘未設定時，對應功能停用：
-
-| 未設定 | 影響 |
-| --- | --- |
-| `MONGODB_URI` | 不寫入 `search`、`view_listing` 事件，API 照常回應 |
-| `R2_*` | 上傳商品照片回 `503 PHOTO_STORAGE_UNAVAILABLE` |
-| `SMTP_HOST` | `notify_tracks` 不寄信，只把信件內容印在後端 log |
+`.env` 的 `DATABASE_URL` 預設連本機 Docker 的 `postgresql://postgres:postgres@localhost:5433/lostfound`。本機資料庫另有 `lostfound_seed`（匯入後的範本）與 `lostfound_test`（整合測試用）；`./db/local/reset.sh` 可把 `lostfound` 重設為匯入後的狀態。
 
 ### 排程與手動觸發
 
-後端啟動後自動執行排程（`api.md` 第 9 節）：每分鐘執行販售排程（`start_sessions`、`end_sessions`、`expire_sales`），每日 00:00 執行 `expire_tracks`、`overdue_items`，每日 18:00 執行 `notify_tracks`；`.env` 設 `SCHEDULER_ENABLED=false` 可關閉。
+後端啟動後自動執行排程（`docs/api.md` 第 9 節）：每分鐘處理販售場次開始、結束與付款逾期；每日 00:00 處理追蹤到期與物品逾期；每日 18:00 寄送追蹤通知。`.env` 設 `SCHEDULER_ENABLED=false` 可關閉。
 
-Admin 可以 `POST /api/admin/jobs/{job_name}/run` 立即執行一次（`api.md` 8.4）。`APP_ENV=local` 時可帶 `now` 假設目前時間，例如 demo 付款逾期而不必等 7 天。Admin 帳號為 `found-lost-admin@ntu.im`，密碼見組內的測試帳號檔（不在 repo 內）：
-
-```bash
-TOKEN=$(curl -s localhost:8000/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"email": "found-lost-admin@ntu.im", "passwd": "<密碼>"}' \
-  | python -c 'import json, sys; print(json.load(sys.stdin)["data"]["token"])')
-
-curl -s -X POST localhost:8000/api/admin/jobs/expire_sales/run \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"now": "2026-12-20T00:00:00+08:00"}'
-# {"success": true, "data": {"job_name": "expire_sales", "affected": 1}}
-```
-
-不帶 `now` 時 body 可省略。也可以在 http://localhost:8000/docs 按 Authorize 貼上 token 後執行。
-
-### 本機資料庫
-
-`docker-compose.yml` 提供與 Supabase 同版的 PostgreSQL 17，首次啟動時以 `db/schema.sql` 建表並匯入 `data/db_csv/`：
-
-```bash
-docker compose up -d --wait
-```
-
-| 資料庫 | 用途 |
-| --- | --- |
-| `lostfound_seed` | 匯入後的範本，不直接連線 |
-| `lostfound` | 本機開發，`.env` 的 `DATABASE_URL` 設為 `postgresql://postgres:postgres@localhost:5433/lostfound` |
-| `lostfound_test` | 整合測試，每次執行 pytest 時從範本重建 |
-
-- 把 `lostfound` 重設為匯入後的狀態：`./db/local/reset.sh`
-- `db/schema.sql` 或 `data/db_csv/` 變動後重新初始化：`docker compose down -v && docker compose up -d --wait`
+Admin 可在 API 文件（`/docs`，按 Authorize 貼上登入取得的 token）呼叫 `POST /api/admin/jobs/{job_name}/run` 立即執行一次排程；`APP_ENV=local` 時可帶 `now` 假設目前時間，例如 `{"now": "2026-12-20T00:00:00+08:00"}`。
 
 ### 測試
 
 ```bash
-pytest   # 單元測試；設定 TEST_DATABASE_URL 時另外執行 backend/tests/integration 的整合測試
-mypy     # 型別檢查
+pytest   # 設定 TEST_DATABASE_URL（例如 postgresql://postgres:postgres@localhost:5433/lostfound_test）時另外執行整合測試
+mypy
 ```
 
-整合測試連本機資料庫，`TEST_DATABASE_URL` 寫在 `.env` 或環境變數，例如 `postgresql://postgres:postgres@localhost:5433/lostfound_test`。只接受本機位址，每次執行會刪除並重建該資料庫。
-
-### 併行預約展示
-
-多個 Member 同時預約同一件物品，只有一人成功（報告 3.4）。先啟動後端，再於另一個終端機執行：
+### 併行預約展示腳本
 
 ```bash
 python -m backend.scripts.concurrency_demo --buyers 20   # 後端不在 http://localhost:8000 時加 --base-url
 ```
 
-腳本連 `.env` 的 `DATABASE_URL`（須與後端相同，只接受本機），建立進行中的場次與上架物品後同時送出預約請求，檢查 DB 中恰好一筆有效交易，結束時刪除建立的場次、物品與交易；Member 帳號 `race-demo-001@ntu.edu.tw` 起保留並重複使用。另以兩條 DB 連線交錯執行預約的 SQL，對照沒有 `FOR UPDATE` 時產生兩筆有效交易。
+建立進行中的場次後，讓 20 個會員同時預約同一件物品，檢查資料庫中恰好一筆有效交易；另以兩條資料庫連線交錯執行預約的 SQL，對照沒有 `FOR UPDATE` 時會產生兩筆有效交易。
