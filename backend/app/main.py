@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -39,6 +39,19 @@ from .routers import (
 )
 
 FRONTEND_DIR = REPO_ROOT / "frontend"
+
+
+class FrontendFiles(StaticFiles):
+    """frontend/ 的靜態檔，回應加上 Cache-Control: no-cache。
+
+    沒有這個標頭時，瀏覽器會自行沿用快取的 JS、CSS，前端更新後要強制重新整理才看得到；
+    no-cache 讓瀏覽器每次以 ETag 向伺服器確認，檔案沒變時回 304，不重新下載。
+    """
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 # pydantic 錯誤類型 → 中文訊息；{} 內填入該錯誤的限制值（例如 min_length）。
 # 未列出的類型顯示「格式錯誤」，確保 message 都能直接顯示給使用者。
@@ -210,7 +223,7 @@ def create_app(extra_routers: Sequence[APIRouter] = ()) -> FastAPI:
         app.include_router(router)
 
     # 放在最後：前面的路由都沒有對應時，才當作 frontend/ 的檔案
-    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+    app.mount("/", FrontendFiles(directory=FRONTEND_DIR, html=True), name="frontend")
     return app
 
 
