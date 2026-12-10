@@ -33,7 +33,7 @@
    python3 -c "import re,secrets;p='.env';s=open(p).read();s=re.sub(r'^(JWT_SECRET|CLAIM_CODE_SECRET)=$',lambda m:m.group(1)+'='+secrets.token_urlsafe(32),s,flags=re.M);open(p,'w').write(s)"
    ```
 
-3. 啟動資料庫與網站。第一次啟動會自動建表並匯入全部資料：
+3. 啟動資料庫與網站。第一次啟動會自動建立 PostgreSQL 資料表、匯入全部資料，並在本機 MongoDB 匯入使用者行為紀錄（`data/user_events.jsonl`，約 2.6 萬筆）：
 
    ```bash
    docker compose up -d --build --wait
@@ -45,11 +45,10 @@
 
 ### 選用功能
 
-以下功能需要外部服務的金鑰，未設定時網站其他部分照常運作：
+以下功能需要外部服務的金鑰，未設定時網站其他部分照常運作（MongoDB 不需要金鑰，預設使用 Docker 啟動的本機 MongoDB）：
 
 | `.env` 變數 | 用途 | 未設定時 |
 | --- | --- | --- |
-| `MONGODB_URI` | 寫入搜尋、瀏覽紀錄到 MongoDB | 不記錄行為資料 |
 | `R2_*` | 上傳販售商品照片到 Cloudflare R2 | 無法上傳新照片（既有照片仍可顯示） |
 | `SMTP_*` | 寄送失物追蹤通知信 | 信件內容只印在後端 log（`docker compose logs web`） |
 
@@ -70,13 +69,14 @@ psql "<連線字串>" -f db/schema.sql
 ./db/import_csv.sh "<連線字串>"
 ```
 
-MongoDB 的部分：在 `.env` 填入 `MONGODB_URI`（例如自己的 MongoDB Atlas 免費叢集）後執行：
+MongoDB 的部分也會在 Docker 第一次啟動時自動匯入（`nosql/mongo-init.sh`：匯入 `user_event` collection 並建立索引），之後網站上的搜尋、瀏覽販售商品會繼續寫入新的紀錄。查看資料與執行 NoSQL 分析：
 
 ```bash
-pip install -r requirements.txt
-python nosql/import_user_events.py              # 匯入資料並建立索引
-mongosh "$MONGODB_URI/lost_and_found" nosql/analysis.js   # NoSQL 分析範例
+docker compose exec mongo mongosh lost_and_found --eval "db.user_event.countDocuments()"   # 筆數
+docker compose exec mongo mongosh lost_and_found /repo/nosql/analysis.js                  # 分析：近 30 天搜不到的熱門關鍵字
 ```
+
+也可以用 MongoDB Compass 等工具連 `mongodb://localhost:27018/` 瀏覽。若要重新匯入行為紀錄，同樣執行 `docker compose down -v` 後再啟動（PostgreSQL 也會一起回到初始狀態）。改用 MongoDB Atlas 時，把 `.env` 的 `MONGODB_URI` 換成 Atlas 的連線字串，再執行 `pip install -r requirements.txt && python nosql/import_user_events.py` 匯入。
 
 物品資料取自臺大公開的失物招領公告（校園公佈欄、總圖失物招領系統、學生活動中心、保健中心）；領回、販售、追蹤、搜尋紀錄等無法公開取得的資料依常理生成。
 

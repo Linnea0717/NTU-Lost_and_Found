@@ -3,13 +3,15 @@
 ## 檔案關係
 
 ```
-data/user_events.jsonl          ← 資料本體（17,687 筆，一行一筆 JSON）
+data/user_events.jsonl          ← 資料本體（25,879 筆，一行一筆 JSON）
         │
-        │  python nosql/import_user_events.py   （清空 → 匯入 → 建 index）
+        │  本機 Docker：nosql/mongo-init.sh（第一次啟動時自動執行）
+        │  Atlas：python nosql/import_user_events.py
+        │  （清空 → 匯入 → 建 index）
         ▼
-MongoDB Atlas：lost_and_found.user_event
+MongoDB：lost_and_found.user_event
         │
-        │  mongosh "$MONGODB_URI/lost_and_found" nosql/analysis.js
+        │  docker compose exec mongo mongosh lost_and_found /repo/nosql/analysis.js
         ▼
 分析結果（近 30 天搜不到的熱門關鍵字）
 ```
@@ -17,15 +19,16 @@ MongoDB Atlas：lost_and_found.user_event
 | 檔案 | 用途 |
 | --- | --- |
 | `data/user_events.jsonl` | 生成好的行為紀錄，是匯入 MongoDB 的來源（相當於 MongoDB 的備份檔） |
-| `nosql/import_user_events.py` | 把上面的檔案匯入 Atlas，並建立 index；連線字串讀 repo 根目錄 `.env` 的 `MONGODB_URI` |
+| `nosql/mongo-init.sh` | Docker 的 mongo 服務第一次啟動時，用 `mongoimport` 匯入上面的檔案並建立 index |
+| `nosql/import_user_events.py` | 匯入到 Atlas 等其他 MongoDB，並建立 index；連線字串讀 repo 根目錄 `.env` 的 `MONGODB_URI` |
 | `nosql/analysis.js` | NoSQL 分析查詢範例 |
 
 `user_events.jsonl` 由 repo 外的 `LostAndFound/data/build_user_events.py` 依 PostgreSQL 的資料生成（`result_count` 依搜尋當下真實的 `claiming` 物品計算），再用 `publish_to_repo.sh` 複製進來。
 
 ## 位置
 
-- Atlas 叢集 `lostfound` → 資料庫 `lost_and_found` → collection `user_event`
-- 共 17,687 筆：`search` 16,863 筆、`view_listing` 824 筆
+- 資料庫 `lost_and_found` → collection `user_event`（本機 Docker 的 mongo 服務，或 Atlas 叢集 `lostfound`）
+- 共 25,879 筆：`search` 16,863 筆、`view_listing` 9,016 筆
 - ⚠️ 叢集裡另有舊的 `ntu_lost_found.user_events`（5 筆範例），後端請連 `lost_and_found.user_event`，舊的可刪
 
 ## 共通欄位

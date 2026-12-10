@@ -19,6 +19,24 @@ services:
       retries: 30
       start_period: 300s  # 首次啟動要匯入資料，這段期間檢查失敗不計入 retries
 
+  # 本機 MongoDB 7，首次啟動時匯入 data/user_events.jsonl（nosql/mongo-init.sh）。
+  # 網站容器內連 mongodb://mongo:27017/；主機上連 mongodb://localhost:27018/
+  mongo:
+    image: mongo:7
+    ports:
+      # 沒有設定帳密，只開放本機連線
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - mongodata:/data/db
+      - ./nosql/mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh:ro
+      - ./data:/repo/data:ro
+      - ./nosql:/repo/nosql:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 2s
+      retries: 30
+      start_period: 120s
+
   # 網站（後端 API ＋ 前端），讀 .env；資料庫改連 compose 內的 postgres 服務
   web:
     build: .
@@ -34,3 +52,4 @@ services:
 
 volumes:
   pgdata:
+  mongodata:
