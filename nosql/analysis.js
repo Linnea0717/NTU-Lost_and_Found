@@ -1,6 +1,6 @@
-// mongosh "$MONGODB_URI/lost_and_found" nosql/analysis.js
-// 分析：近 30 天「搜不到」的熱門需求（依 keyword_norm 分組，以 session 數排序）
-const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+// docker compose exec mongo mongosh lost_and_found /repo/nosql/analysis.js
+// 分析：近 90 天「搜不到」的熱門需求（依 keyword_norm 分組，以 session 數排序）
+const since = new Date(Date.now() - 90 * 24 * 3600 * 1000);
 printjson(db.user_event.aggregate([
   { $match: { event_type: "search", ts: { $gte: since },
               "payload.result_count": 0, "payload.keyword_norm": { $ne: null } } },

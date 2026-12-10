@@ -73,7 +73,7 @@ MongoDB 的部分也會在 Docker 第一次啟動時自動匯入（`nosql/mongo-
 
 ```bash
 docker compose exec mongo mongosh lost_and_found --eval "db.user_event.countDocuments()"   # 筆數
-docker compose exec mongo mongosh lost_and_found /repo/nosql/analysis.js                  # 分析：近 30 天搜不到的熱門關鍵字
+docker compose exec mongo mongosh lost_and_found /repo/nosql/analysis.js                  # 分析：近 90 天搜不到的熱門關鍵字
 ```
 
 也可以用 MongoDB Compass 等工具連 `mongodb://localhost:27018/` 瀏覽。若要重新匯入行為紀錄，同樣執行 `docker compose down -v` 後再啟動（PostgreSQL 也會一起回到初始狀態）。改用 MongoDB Atlas 時，把 `.env` 的 `MONGODB_URI` 換成 Atlas 的連線字串，再執行 `pip install -r requirements.txt && python nosql/import_user_events.py` 匯入。
