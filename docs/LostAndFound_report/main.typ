@@ -313,19 +313,19 @@
   caption: [「NTU Lost & found」的 Relational Database Schema Diagram],
 ) <fig:all-schema>
 
-`Users` 用來儲存使用者的基本資料，包括使用者 ID、名稱、密碼雜湊值、電話號碼、電子郵件、角色及帳號狀態，並以 `user_id` 作為主鍵。由於 `USER` 是 PostgreSQL 的保留字，此關聯在資料庫中命名為 `users`，以免每次查詢都必須加上引號。帳號採軟刪除設計：使用者刪除帳號時，系統僅將 `status` 更新為 `deleted`，不實際執行 `DELETE`，因此交易、追蹤等參考到使用者的歷史紀錄不會因帳號刪除而消失或失去主人。
+`Users` 用來儲存使用者的基本資料，包括使用者 ID、名稱、密碼雜湊值、電話號碼、電子郵件、角色及帳號狀態。由於 `USER` 是 PostgreSQL 的保留字，此關聯在資料庫中命名為 `users`，以免每次查詢都必須加上引號。帳號採軟刪除設計：使用者刪除帳號時，系統僅將 `status` 更新為 `deleted`，不實際執行 `DELETE`，因此交易、追蹤等參考到使用者的歷史紀錄不會因帳號刪除而消失或失去主人。
 
-`Authorities` 用來記錄遺失物管理單位使用者及其所處的建築物。其中 `user_id` 同時為主鍵及外鍵，參考 `Users` 的主鍵；`building_id` 則參考 `Building` 的主鍵。不同的 Authority 即使在同一棟建築物，仍然是彼此獨立的管理者，不能共用或管理其他 Authority 所建立的販售場次。
+`Authorities` 用來記錄遺失物管理單位使用者及其所處的建築物。
 
-`Building` 用來儲存建築物的 ID、名稱及所屬學院或類別（`department`，例如「工學院」「宿舍」「其他」），其中 `BD000`「其他」代表校外或未列在建築物清單中的地點，並以 `building_id` 作為主鍵。
+`Building` 用來儲存建築物的 ID、名稱及所屬學院或類別（`department`，例如「工學院」「宿舍」「其他」），其中 `BD000`「其他」代表校外或未列在建築物清單中的地點。
 
-`Type` 用來儲存物品類型及其處理規則，包括類型名稱、最長招領期限及逾期處理方式，並以 `type_id` 作為主鍵。`Sell_rule` 則用來記錄各物品類型適用的販售及棄置規則，其中 `type_id` 同時作為主鍵及外鍵，參考 `Type` 的主鍵。`overdue_action` 的可能值為 `sell`（販售）、`pending`（由保管單位逐件決定販售或處分，用於「其他」類）、`discard`（丟棄）、`donate`（捐贈）、`return_to_bank`（交還發卡銀行）及 `send_to_police`（送交警察機關）；`sell` 與 `pending` 類別逾期後進入 `overdue_pending`，其餘進入 `waiting_disposal`。認領期限從物品登記日的隔天開始計算 `max_claim_days` 天，到期時間為期滿隔日的 00:00，例如 11 月 24 日登記、認領期限 30 天的物品，於 12 月 25 日 00:00 逾期。系統於每日 00:00 統一將當日逾期的物品轉為逾期狀態，保管單位每天上班時看到的是一份固定的逾期清單，不會在上班時間陸續冒出新的逾期物品。目前，`Sell_rule` 僅包含 `max_preserve_days`，代表認領期限結束後，物品還可以保留、安排販售的天數，保存期限即為認領期限再加上 `max_preserve_days` 天，例如認領期限 180 天、保存 60 天的衣物，約在登記後 240 天到期。為避免物品因未能順利售出而長期存放，造成保管單位的管理負擔，保存期限到期時仍未售出、也沒有有效交易的物品，系統將把此物品的狀態改為待處分（`waiting_disposal`）。`pending` 類別的物品則由保管單位在保存期限前逐件決定安排販售，或直接改為待處分。
+`Type` 用來儲存物品類型及其處理規則，包括類型名稱、最長招領期限及逾期處理方式。`Sell_rule` 則用來記錄各物品類型適用的販售及棄置規則，`overdue_action` 的可能值為 `sell`（販售）、`pending`（由保管單位逐件決定販售或處分，用於「其他」類）、`discard`（丟棄）、`donate`（捐贈）、`return_to_bank`（交還發卡銀行）及 `send_to_police`（送交警察機關）；`sell` 與 `pending` 類別逾期後進入 `overdue_pending`，其餘進入 `waiting_disposal`。認領期限從物品登記日的隔天開始計算 `max_claim_days` 天，到期時間為期滿隔日的 00:00，例如 11 月 24 日登記、認領期限 30 天的物品，於 12 月 25 日 00:00 逾期。系統於每日 00:00 統一將當日逾期的物品轉為逾期狀態，保管單位每天上班時看到的是一份固定的逾期清單，不會在上班時間陸續冒出新的逾期物品。目前，`Sell_rule` 僅包含 `max_preserve_days`，代表認領期限結束後，物品還可以保留、安排販售的天數，保存期限即為認領期限再加上 `max_preserve_days` 天，例如認領期限 180 天、保存 60 天的衣物，約在登記後 240 天到期。為避免物品因未能順利售出而長期存放，造成保管單位的管理負擔，保存期限到期時仍未售出、也沒有有效交易的物品，系統將把此物品的狀態改為待處分（`waiting_disposal`）。`pending` 類別的物品則由保管單位在保存期限前逐件決定安排販售，或直接改為待處分。
 
-`Item` 是失物招領管理的核心關聯，用來記錄物品名稱、類型、描述、拾獲時間、登記時間、拾獲建築物、樓層、位置描述、負責保管的 Authority，以及目前狀態，並以 `item_id` 作為主鍵。其中 `type_id` 參考 `Type` 的主鍵，`found_building_id` 參考 `Building` 的主鍵，而 `authority_id` 參考 `Authorities` 的主鍵。
+`Item` 是失物招領管理的核心關聯，用來記錄物品名稱、類型、描述、拾獲時間、登記時間、拾獲建築物、樓層、位置描述、負責保管的 Authority，以及目前狀態。
 
-`Color` 用來維護系統提供的顏色選項，以 `color_id` 作為主鍵，並以唯一的 `color_name` 儲存顯示名稱。物品與顏色為多對多關係，因此以 `ITEM_COLORS` 關聯記錄物品的顏色，使用 `(item_id, color_id)` 作為複合主鍵；其中 `item_id` 參考 `Item`，`color_id` 參考 `Color`。
+`Color` 用來維護系統提供的顏色選項，以唯一的 `color_name` 儲存顯示名稱。物品與顏色為多對多關係，因此以 `ITEM_COLORS` 關聯記錄物品的顏色。
 
-`Item_Status` 用來記錄物品的狀態變更歷史，包括物品 ID、狀態更新時間及當時的物品狀態，並以 `(item_id, last_update_time)` 作為複合主鍵。其中 `item_id` 同時作為外鍵，參考 `Item` 的主鍵。`status` 用來記錄物品在不同處理階段的狀態，其可能值及意義如下：
+`Item_Status` 用來記錄物品的狀態變更歷史，包括物品 ID、狀態更新時間及當時的物品狀態。`status` 用來記錄物品在不同處理階段的狀態，其可能值及意義如下：
 #set list(indent: 4em, body-indent: 0.5em)
 - `claiming`：認領期限內（從登記日的隔天起算），等待失主認領。
 - `reclaimed`：已被認領（終止）。
@@ -336,21 +336,30 @@
 - `sold`：交易完成（終止）。
 - `waiting_disposal`：類別規則為丟棄，或物品未能售出，等待官方實際處分。
 - `disposed`：已完成處分，例如丟棄、捐贈、交還銀行或送交警察機關（終止）。
-透過此關聯，系統可以保留物品歷次的狀態及其更新時間，追蹤物品從拾獲、認領、販售到最終處理的狀態變化歷程。
+透過此關聯，系統可以保留物品歷次狀態及其更新時間，追蹤物品從拾獲、認領、販售到最終處理的狀態變化歷程。
 
-當物品被領回時，系統會將領回者的相關資訊及領回時間儲存在 `Item_reclaimed`。此關聯以 `item_id` 作為主鍵及外鍵，參考 `Item` 的主鍵，使每件物品至多對應一筆領回紀錄，並將領回資訊與一般物品資料分開管理。領回者若以認領碼證明自己是會員，`claimant_user_id` 記錄其使用者 ID，參考 `Users` 的主鍵，否則為空值。領回紀錄必須永久保留，與帳號的連結只是輔助資訊，因此若帳號被刪除，此欄位設為空值（`ON DELETE SET NULL`）；由於帳號採軟刪除，實務上不會觸發。
+當物品被領回時，系統會將領回者的相關資訊及領回時間儲存在 `Item_reclaimed`。每件物品至多對應一筆領回紀錄，並將領回資訊與一般物品資料分開管理。領回者若以認領碼證明自己是會員，`claimant_user_id` 記錄其使用者 ID，否則為空值。領回紀錄必須永久保留，與帳號的連結只是輔助資訊，因此若帳號被刪除，此欄位設為空值（`ON DELETE SET NULL`）；由於帳號採軟刪除，實務上不會觸發。
 
-`Member_track` 用來儲存使用者設定的物品追蹤條件，包括追蹤 ID、使用者 ID、建立時間、到期時間及追蹤狀態，並以 `track_id` 作為主鍵，其中 `user_id` 參考 `Users` 的主鍵。每筆追蹤條件必定屬於一位使用者（`user_id` 為 NOT NULL）；若使用者資料列真的被移除，其追蹤條件也會一併刪除（ON DELETE CASCADE），避免留下沒有主人的追蹤。由於一筆追蹤條件可能包含多個物品類別、建築物、關鍵字及顏色，因此將這四項分別拆分為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 及 `TRACK_ITEM_COLORS` 四個關聯。
+`Member_track` 儲存使用者設定的物品追蹤條件，包括追蹤 ID、使用者 ID、建立時間、到期時間及追蹤狀態。每筆追蹤條件必定屬於一位使用者；若使用者資料列真的被移除，其追蹤條件也會一併刪除（ON DELETE CASCADE），避免留下沒有主人的追蹤。由於一筆追蹤條件可能包含多個物品類別、建築物、關鍵字及顏色，因此將這四項分別拆分為 `TRACK_ITEM_TYPES`、`TRACK_ITEM_BUILDINGS`、`TRACK_ITEM_KEYWORDS` 及 `TRACK_ITEM_COLORS` 四個關聯。
 
-`TRACK_ITEM_TYPES` 以 `(track_id, type_id)` 作為複合主鍵，記錄一筆追蹤條件所涵蓋的物品類別；`TRACK_ITEM_BUILDINGS` 以 `(track_id, building_id)` 作為複合主鍵，記錄涵蓋的建築物；`TRACK_ITEM_KEYWORDS` 以 `(track_id, keyword)` 作為複合主鍵，記錄追蹤關鍵字；`TRACK_ITEM_COLORS` 則以 `(track_id, color_id)` 作為複合主鍵，記錄追蹤顏色。四個關聯中的 `track_id` 均參考 `Member_track` 的主鍵；`TRACK_ITEM_TYPES` 中的 `type_id`、`TRACK_ITEM_BUILDINGS` 中的 `building_id`，以及 `TRACK_ITEM_COLORS` 中的 `color_id`，分別參考 `Type`、`Building` 與 `Color` 的主鍵。當追蹤條件未設定特定物品類別、建築物、關鍵字或顏色時，對應的子關聯不會有該筆 `track_id` 的資料，代表該項條件不受限制。
+`TRACK_ITEM_TYPES` 記錄一筆追蹤條件所涵蓋的物品類別；`TRACK_ITEM_BUILDINGS` 記錄涵蓋的建築物；`TRACK_ITEM_KEYWORDS` 記錄追蹤關鍵字；`TRACK_ITEM_COLORS` 則記錄追蹤顏色。當追蹤條件未設定特定物品類別、建築物、關鍵字或顏色時，對應的子關聯不會有該筆 `track_id` 的資料，代表該項條件不受限制。
 
-`Notification` 用來記錄系統產生的物品通知，包括通知 ID、追蹤 ID、物品 ID 及通知日期，並以 `notification_id` 作為主鍵。其中 `track_id` 參考 `Member_track` 的主鍵，而 `item_id` 參考 `Item` 的主鍵。透過這兩個外鍵，系統可以記錄每筆通知所對應的追蹤及符合條件的物品。此外，`(track_id, item_id)` 上設有 UNIQUE 限制，確保同一追蹤條件不會重複通知相同物品。
+`Notification` 用來記錄系統產生的物品通知，包括通知 ID、追蹤 ID、物品 ID 及通知日期。。透過這兩個 `track_id` 和 `item_id`，系統可以記錄每筆通知所對應的追蹤及符合條件的物品。此外，`(track_id, item_id)` 上設有 UNIQUE 限制，確保同一追蹤條件不會重複通知相同物品。
 
-`Selling_session` 用來記錄販售場次，包括場次 ID、負責該場次的 Authority，以及場次的開始與結束時間，並以 `session_id` 作為主鍵。其中 `authority_id` 參考 `Authorities` 的主鍵，用以識別負責管理該場次的 Authority。每個販售場次均由所屬的 Authority 獨立管理，不同 Authority 之間不能互相管理對方的場次。
+`Selling_session` 用來記錄販售場次，包括場次 ID、負責該場次的 Authority，以及場次的開始與結束時間。其中 `authority_id` 用以識別負責管理該場次的 Authority。
 
-`Selling_Item` 用來記錄物品在特定販售場次中的刊登資訊，包括販售名稱、圖片 URL 及價格。此關聯以 `(item_id, session_id)` 作為複合主鍵，其中 `item_id` 參考 `Item` 的主鍵，而 `session_id` 參考 `Selling_session` 的主鍵。此設計可確保同一件物品在同一場次中至多具有一筆刊登紀錄，同時允許同一件物品在不同場次中具有不同的刊登資訊。
+`Selling_Item` 用來記錄物品在特定販售場次中的刊登資訊，包括販售名稱、圖片 URL 及價格。此關聯以 `(item_id, session_id)` 作為複合主鍵，可確保同一件物品在同一場次中至多具有一筆刊登紀錄，同時允許同一件物品在不同場次中具有不同的刊登資訊。
 
-`Sales` 用來記錄交易資訊，包括交易 ID、物品 ID、場次 ID、買家 ID、下單時間、取貨時間及交易狀態，並以 `sale_id` 作為主鍵。其中 `buyer_user_id` 參考 `Users` 的主鍵，而 `(item_id, session_id)` 共同參考 `Selling_Item` 的複合主鍵，以確保每筆交易所對應的物品確實刊登於指定場次。由於帳號採軟刪除，正常情況下不會發生刪除 `Users` 資料列的操作；`buyer_user_id` 設為 NOT NULL，並以 ON DELETE RESTRICT 保護交易紀錄，確保每筆交易都找得到買家。
+`Sales` 用來記錄交易資訊，包括交易 ID、物品 ID、場次 ID、買家 ID、下單時間、取貨時間及交易狀態。其中 `(item_id, session_id)` 共同參考 `Selling_Item` 的複合主鍵，以確保每筆交易所對應的物品確實刊登於指定場次。由於帳號採軟刪除，正常情況下不會發生刪除 `Users` 資料列的操作；`buyer_user_id` 設為 NOT NULL，並以 ON DELETE RESTRICT 保護交易紀錄，確保每筆交易都找得到買家。
+
+=== Reference 設計與 Delete 設計
+
+所有外鍵都設為 `ON UPDATE CASCADE`，刪除則依資料的性質採用不同的規則：
+
+- *不實際刪除*：帳號採軟刪除，使用者刪除帳號時只把 `status` 改為 `deleted`，資料列仍然存在，參考它的交易、追蹤與領回紀錄都不受影響。物品則不提供刪除功能，處理完畢後停在 `reclaimed`、`sold` 或 `disposed` 等終止狀態，作為歷史紀錄保留。
+- *RESTRICT*：被其他紀錄參考的基礎資料與歷史紀錄設為 `ON DELETE RESTRICT`，只要還有資料參考就拒絕刪除。例如類別、顏色、建築物與保管單位被物品或場次使用時不能刪除，物品有領回紀錄、上架品或帳號有交易時也不能刪除。即使有人直接在資料庫中下 `DELETE`，也不會連帶刪除物品、領回或交易紀錄，必須先處理參考它的資料。
+- *SET NULL*：領回紀錄必須永久保留，與會員帳號的連結只是輔助資訊，因此帳號被刪除時只把 `claimant_user_id` 設為空值（`ON DELETE SET NULL`）。
+- *CASCADE*：依附在主資料上的關聯離開主資料就沒有意義，因此設為 `ON DELETE CASCADE`，主資料刪除時一起刪除。例如物品的顏色、狀態歷程與上架紀錄跟著物品；追蹤條件的類別、建築物、關鍵字、顏色與通知跟著追蹤；上架紀錄跟著場次。系統中實際會發生的刪除是會員刪除追蹤，以及保管單位刪除尚未開始的場次，前者的條件與通知、後者的上架紀錄都會一併刪除。
 
 == Data Dictionary
 
@@ -1014,9 +1023,25 @@ Authority 負責填寫領回者的姓名、電話、學號或身分證末四碼�
 熱門項目的招領中物品很多，沿著「全部招領中物品依時間」的索引由新到舊讀就能很快湊滿 20 筆，所以 B、C 就夠快（約 0.5 毫秒）；冷門項目符合的物品很少，B、C 必須讀過大部分招領中的物品才能確定沒有更多（11 到 56 毫秒），需要專用索引直接定位（約 0.3 毫秒）。各地點、各類別的招領數需要掃描所有招領中的物品，D 的索引內含分組欄位，我們推測資料庫只需讀這個小索引、不讀資料表（Index Only Scan），降到約 8 毫秒，快約 12 倍。分頁的總筆數（`LIMIT 1001`）趨勢相同（熱門項目約 50 毫秒降到 0.1 到 0.2 毫秒，冷門項目約 84 到 88 毫秒降到 0.1 毫秒以下）。
 
 === 結果
-在 100 萬筆資料上，搜尋指令從約 1,870 毫秒降到約 13 毫秒，約快 140 倍，但必須同時改寫指令並建立索引，只做其中一項都沒有效果。有效的索引中保留索引 C；並於依地點、依類別的頁面再加兩個專用的部分索引 D，冷門項目與各地點、各類別的招領數也能降到數毫秒。限制是測試資料由原始物品複製產生，關鍵字的命中數比真實資料集中，且測量都在資料已進快取的狀態。最終建立的索引如下：
+在 100 萬筆資料上，搜尋指令從約 1,870 毫秒降到約 13 毫秒，約快 140 倍，但必須同時改寫指令並建立索引，只做其中一項都沒有效果。有效的索引中保留索引 C；並於依地點、依類別的頁面再加兩個專用的部分索引 D，冷門項目與各地點、各類別的招領數也能降到數毫秒。限制是測試資料由原始物品複製產生，關鍵字的命中數比真實資料集中，且測量都在資料已進快取的狀態。除了以上提到的三個索引外，對其他功能做類似測試後，最終決定建立的索引如下：
 
-#code("indexes.sql")
+#figure(
+  kind: table,
+  caption: [最後建立的所有索引（大小為放大後的測試資料）],
+  rtable((
+    header: ("功能類別", "索引", "欄位", "大小"),
+    rows: (
+      ([遺失物搜尋], [`idx_item_claiming_record`], [`ITEM(record_time DESC, item_id DESC) WHERE current_status = 'claiming'`（部分）], "2.3 MB"),
+      ([依地點搜尋], [`idx_item_claiming_building`], [`ITEM(found_building_id, record_time DESC, item_id DESC) WHERE current_status = 'claiming'`（部分）], "2.8 MB"),
+      ([依類別搜尋], [`idx_item_claiming_type`], [`ITEM(type_id, record_time DESC, item_id DESC) WHERE current_status = 'claiming'`（部分）], "2.8 MB"),
+      ([會員領回紀錄], [`idx_item_reclaimed_claimant`], [`ITEM_RECLAIMED(claimant_user_id, reclaimed_time DESC, item_id DESC) WHERE claimant_user_id IS NOT NULL`（部分）], "0.1 MB"),
+      ([會員訂單], [`idx_sales_buyer`], [`SALES(buyer_user_id, order_time DESC)`（組合）], "1.1 MB"),
+      ([販售場次], [`idx_selling_item_session`], [`SELLING_ITEM(session_id)`], "2.2 MB"),
+      ([販售場次], [`idx_sales_session_status`], [`SALES(session_id, status)`（組合）], "1.1 MB"),
+      ([搶購預約（交易）], [`sales_one_active_per_item`], [`SALES(item_id) WHERE status IN ('pending_payment', 'completed')`（唯一、部分）], "4.9 MB"),
+    ),
+  ), mono-body: false),
+) <tab:final-index>
 
 
 == 交易管理與併行控制

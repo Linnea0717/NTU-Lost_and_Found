@@ -105,6 +105,10 @@ CREATE INDEX idx_item_claiming_building
 CREATE INDEX idx_item_claiming_type
   ON item (type_id, record_time DESC, item_id DESC)
   WHERE current_status = 'claiming';
+-- 會員的領回紀錄（報告 3.3）：只包含以認領碼連到會員帳號的領回紀錄。
+CREATE INDEX idx_item_reclaimed_claimant
+  ON item_reclaimed (claimant_user_id, reclaimed_time DESC, item_id DESC)
+  WHERE claimant_user_id IS NOT NULL;
 -- ---------- 逾期販售 ----------
 CREATE TABLE selling_session (
   session_id    VARCHAR(12) PRIMARY KEY,
@@ -143,6 +147,14 @@ CREATE TABLE sales (
 CREATE UNIQUE INDEX sales_one_active_per_item
   ON sales (item_id)
   WHERE status IN ('pending_payment', 'completed');
+
+-- 會員的訂單、販售場次的物品與訂單（報告 3.3）；PostgreSQL 不會自動替外鍵欄位建索引。
+CREATE INDEX idx_sales_buyer
+  ON sales (buyer_user_id, order_time DESC);
+CREATE INDEX idx_selling_item_session
+  ON selling_item (session_id);
+CREATE INDEX idx_sales_session_status
+  ON sales (session_id, status);
 
 -- ---------- 失物追蹤 ----------
 CREATE TABLE member_track (
