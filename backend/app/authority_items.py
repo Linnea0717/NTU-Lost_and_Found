@@ -34,7 +34,7 @@ def fetch_detail_row(cur: Cursor[DictRow], item_id: str) -> DictRow | None:
     cur.execute(
         sql.SQL(
             """
-            SELECT {columns}, i.description, i.location_description,
+            SELECT {columns}, i.location_description,
                    {preserve_deadline} AS preserve_deadline
             {from_}
             LEFT JOIN sell_rule AS sr ON sr.type_id = i.type_id

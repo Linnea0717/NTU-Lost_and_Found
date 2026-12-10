@@ -130,8 +130,8 @@ SELECT COUNT(*) FROM (
 
 | 格式 | 欄位 |
 | --- | --- |
-| `ItemSummary` | `item_id`、`name`、`type`（`TypeRef`）、`colors`、`found_time`、`record_time`、`found_building`（`BuildingRef`）、`found_floor`、`authority`（`AuthorityRef`）、`current_status`、`claim_deadline`（計算：從 `record_time` 的隔天（臺北時間）起算 `max_claim_days` 天，期滿隔日 00:00；例如 11/24 登記、30 天 → 12/25 00:00） |
-| `ItemDetail` | `ItemSummary` 加上 `description`、`location_description` |
+| `ItemSummary` | `item_id`、`name`、`type`（`TypeRef`）、`colors`、`description`、`found_time`、`record_time`、`found_building`（`BuildingRef`）、`found_floor`、`authority`（`AuthorityRef`）、`current_status`、`claim_deadline`（計算：從 `record_time` 的隔天（臺北時間）起算 `max_claim_days` 天，期滿隔日 00:00；例如 11/24 登記、30 天 → 12/25 00:00） |
+| `ItemDetail` | `ItemSummary` 加上 `location_description` |
 | `AuthorityItemDetail` | `ItemDetail` 加上 `status_history`（`StatusHistoryEntry[]`）、`reclaimed`（`ReclaimedInfo`，未領回為 `null`）、`listings`（`ListingRef[]`）、`preserve_deadline`（計算：`claim_deadline + max_preserve_days`，沒有 `SELL_RULE` 紀錄的類別為 `null`） |
 | `StatusHistoryEntry` | `status`、`last_update_time` |
 | `ReclaimedInfo` | `claimant_user_id`（以認領碼連結的會員，未連結為 `null`）、`claimant_student_id`、`claimant_name`、`claimant_phone_number`、`claimant_id_last4`、`reclaimed_time` |

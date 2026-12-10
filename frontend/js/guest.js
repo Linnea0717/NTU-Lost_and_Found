@@ -289,10 +289,11 @@ async function pageItems(q){
   <div class="page-head"><div><h2>拾獲物清單</h2><p>${error ? '' : totalText(meta)}</p></div></div>
   ${filterBar(q, Object.keys(STATUS), '#/items')}
   ${error ? `<div class="empty">${esc(error)}</div>` : rows.length ? `<div class="table-wrap"><table class="item-table">
-    <thead><tr><th>物品</th><th>顏色</th><th>拾獲地點</th><th>拾獲時間</th><th>狀態</th></tr></thead>
+    <thead><tr><th>物品</th><th>類別</th><th>顏色</th><th>描述</th><th>拾獲地點</th><th>拾獲時間</th><th>狀態</th></tr></thead>
     <tbody>${rows.map(i=>`<tr data-href="#/item/${i.item_id}">
       <td><a href="#/item/${i.item_id}"><b>${ico(i.type)} ${esc(i.name)}</b></a></td>
-      <td><div class="row small">${colorChips(i.colors)}</div></td>
+      <td>${esc(i.type.name)}</td>
+      <td><div class="row small">${colorChips(i.colors)}</div></td>${descCell(i.description)}
       <td>${esc(i.found_building.name)} ${esc(i.found_floor||'')}</td>
       <td>${fmt(i.found_time)}</td>
       <td>${tag(i.current_status)}</td>

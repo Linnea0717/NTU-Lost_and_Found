@@ -769,3 +769,6 @@ tr.sess-row-live td:first-child b{color:#3F5E2A}
 .login-banner-act .btn{border-radius:999px;padding:8px 18px}
 @media (max-width:640px){.login-banner{flex-wrap:wrap}.login-banner-act{width:100%}.login-banner-act .btn{flex:1;justify-content:center}}
 .pend-acts{display:flex;gap:8px;margin-top:2px}
+
+/* 物品列表的描述欄（拾獲物清單、拾獲物管理） */
+.desc-cell{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}

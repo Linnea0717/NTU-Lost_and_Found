@@ -9,7 +9,7 @@ AuthoritySale 另含買家的聯絡資料，只在 Authority API 查詢（with_b
 再寫入或更新交易列，同一物品的這些操作與狀態變更因此依序執行。改交易狀態的程式（含排程
 expire_sales）都須依「物品 → 交易」的順序取得鎖，順序相反會互相 deadlock。
 鎖的單位是物品而非 (item_id, session_id)，物品同時上架在多個場次時一樣只有一人成功。若 sales 建有 partial unique index
-sales_one_active_per_item（docs/index-proposal.md），撞 index 時同樣回 409（active_sale_guard）。
+sales_one_active_per_item（db/schema.sql），撞 index 時同樣回 409（active_sale_guard）。
 """
 
 from collections.abc import Iterator
@@ -31,7 +31,7 @@ SALE_STATUSES: tuple[SaleStatus, ...] = get_args(SaleStatus)
 # 列表的 ?status= 參數：交易狀態，或 all（不限狀態，前端篩選列的「全部狀態」）
 SaleStatusParam = Literal[SaleStatus, "all"]
 
-# 防止同一物品有兩筆有效交易的 partial unique index（docs/index-proposal.md）
+# 防止同一物品有兩筆有效交易的 partial unique index（db/schema.sql）
 ACTIVE_SALE_INDEX = "sales_one_active_per_item"
 
 # 付款期限：預約成立後 7 天。查詢須以 sa 為 sales

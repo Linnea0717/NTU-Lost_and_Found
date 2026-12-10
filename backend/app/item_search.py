@@ -35,6 +35,7 @@ SUMMARY_COLUMNS = sql.SQL(
     """
     i.item_id, i.name,
     i.type_id, t.name AS type_name,
+    i.description,
     ARRAY(
         SELECT c.color_name
         FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
@@ -176,7 +177,7 @@ def in_values(column: str, values: tuple[str, ...]) -> tuple[sql.Composable, Any
     只有一個值時用 =，多個值才用 = ANY(陣列)。`欄位 = 值` 讓 planner 知道該欄位在結果中是
     定值，(欄位, record_time DESC, item_id DESC) 的索引順序因此等於 ORDER BY 的順序，
     可以沿索引讀取、湊滿一頁就停止；`= ANY` 即使陣列只有一個值，planner 也不視為定值，
-    只能讀出全部符合的物品再排序（報告 3.3、docs/DECISION.md）。
+    只能讀出全部符合的物品再排序（報告 3.3）。
 
     column 只傳入程式內固定的欄位名稱，使用者輸入仍只以 %s 參數傳入。
     """
@@ -262,10 +263,10 @@ def search_items(
 
 
 def fetch_item(cur: Cursor[DictRow], item_id: str) -> DictRow | None:
-    """單一物品：SUMMARY_COLUMNS 加上 description、location_description，交給 formats.item_detail()。"""
+    """單一物品：SUMMARY_COLUMNS 加上 location_description，交給 formats.item_detail()。"""
     cur.execute(
         sql.SQL(
-            "SELECT {columns}, i.description, i.location_description {from_} WHERE i.item_id = %s"
+            "SELECT {columns}, i.location_description {from_} WHERE i.item_id = %s"
         ).format(columns=SUMMARY_COLUMNS, from_=ITEM_FROM),
         (item_id,),
     )

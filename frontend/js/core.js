@@ -95,6 +95,8 @@ const fmt = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFu
 const fmtD = s => { if(!s) return '—'; const d = new Date(s); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())}`; };
 const tag = s => `<span class="tag${['reclaimed','sold','disposed','cancelled','expired'].includes(s)?' dim':''}">${STATUS[s]||SALE_STATUS[s]||TRACK_STATUS[s]||s}</span>`;
 const swatch = c => `<span class="swatch" style="background:${COLORS[c]||'#ccc'}"></span>`;
+/* 列表的描述欄：過長時以刪節號截斷，滑鼠移上去顯示全文；沒有描述顯示 — */
+const descCell = d => d ? `<td class="desc-cell" title="${esc(d)}">${esc(d)}</td>` : '<td class="muted">—</td>';
 const colorChips = cs => (cs||[]).map(c=>`<span class="chip">${swatch(c)}${esc(c)}</span>`).join(' ');
 /* 顏色多選下拉（首頁、拾獲物清單的篩選）：網址參數以逗號分隔，例如 color=黑色,白色；呼叫 API 時轉成重複的 color= 參數 */
 const MULTI_KEYS = ['color'];
@@ -339,8 +341,8 @@ function mountHelp(){
     <div class="help-panel" id="help-panel" role="dialog" aria-label="FAQ 與聲明" hidden>
       <div class="help-head">
         <div class="help-tabs" role="tablist" aria-label="說明">
-          <button type="button" role="tab" data-tab="guide" aria-selected="true">FAQ</button>
-          <button type="button" role="tab" data-tab="notice" aria-selected="false">聲明</button>
+          <button type="button" role="tab" data-help-tab="guide" aria-selected="true">FAQ</button>
+          <button type="button" role="tab" data-help-tab="notice" aria-selected="false">聲明</button>
         </div>
         <button type="button" class="help-x" aria-label="關閉" data-help-close>×</button>
       </div>
@@ -352,14 +354,14 @@ function mountHelp(){
   document.body.appendChild(root);
   const panel = root.querySelector('.help-panel'), btn = root.querySelector('.help-btn'), body = root.querySelector('.help-body');
   const show = tab => {
-    root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected', b.dataset.tab===tab));
+    root.querySelectorAll('[data-help-tab]').forEach(b=>b.setAttribute('aria-selected', b.dataset.helpTab===tab));
     body.innerHTML = tab==='notice' ? HELP_NOTICE() : HELP_GUIDE(); body.scrollTop = 0;
   };
   show('guide');
   const toggle = open => { panel.hidden = !open; btn.setAttribute('aria-expanded', open); root.classList.toggle('open', open); };
   btn.onclick = () => toggle(panel.hidden);
   root.addEventListener('click', e=>{
-    const t = e.target.closest('[data-tab]'); if(t) show(t.dataset.tab);
+    const t = e.target.closest('[data-help-tab]'); if(t) show(t.dataset.helpTab);
     if(e.target.closest('[data-help-close]')) toggle(false);
   });
   document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !panel.hidden){ toggle(false); btn.focus(); } });
