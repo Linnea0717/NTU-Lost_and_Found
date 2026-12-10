@@ -3,7 +3,7 @@
 ## 檔案關係
 
 ```
-data/user_events.jsonl          ← 資料本體（25,879 筆，一行一筆 JSON）
+data/user_events.jsonl          ← 資料本體（26,034 筆，一行一筆 JSON）
         │
         │  本機 Docker：nosql/mongo-init.sh（第一次啟動時自動執行）
         │  Atlas：python nosql/import_user_events.py
@@ -13,7 +13,7 @@ MongoDB：lost_and_found.user_event
         │
         │  docker compose exec mongo mongosh lost_and_found /repo/nosql/analysis.js
         ▼
-分析結果（近 30 天搜不到的熱門關鍵字）
+分析結果（近 90 天搜不到的熱門關鍵字）
 ```
 
 | 檔案 | 用途 |
@@ -28,7 +28,7 @@ MongoDB：lost_and_found.user_event
 ## 位置
 
 - 資料庫 `lost_and_found` → collection `user_event`（本機 Docker 的 mongo 服務，或 Atlas 叢集 `lostfound`）
-- 共 25,879 筆：`search` 16,863 筆、`view_listing` 9,016 筆
+- 共 26,034 筆：`search` 17,018 筆、`view_listing` 9,016 筆
 - ⚠️ 叢集裡另有舊的 `ntu_lost_found.user_events`（5 筆範例），後端請連 `lost_and_found.user_event`，舊的可刪
 
 ## 共通欄位
