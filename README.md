@@ -164,4 +164,4 @@ mypy
 python -m backend.scripts.concurrency_demo --buyers 20   # 後端不在 http://localhost:8000 時加 --base-url
 ```
 
-建立進行中的場次後，讓 20 個會員同時預約同一件物品，檢查資料庫中恰好一筆有效交易；另以兩條資料庫連線交錯執行預約的 SQL，對照沒有 `FOR UPDATE` 時會產生兩筆有效交易。
+建立進行中的場次後，讓 20 個會員同時預約同一件物品（同一場次、物品同時上架在兩個場次、取消後再搶一次三種情境），每一輪都應只有 1 人成功、其餘收到 409，資料庫中恰好一筆有效交易。另以兩條資料庫連線交錯執行預約的 SQL 作為對照：拿掉 `FOR UPDATE` 時，第二人也通過狀態檢查，INSERT 由 partial unique index `sales_one_active_per_item` 擋下；保留時，第二人等到鎖後讀到 `pending_payment` 而放棄。兩種情況資料庫中都只有一筆有效交易。
