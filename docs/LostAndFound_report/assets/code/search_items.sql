@@ -1,11 +1,11 @@
--- 各條件皆可省略，類別、顏色、建築物與狀態可複選；後端只組合有填寫的條件
+-- 原始版本  SQL
 SELECT i.item_id, i.name, t.name AS type_name,
        ARRAY(SELECT c.color_name
              FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
              WHERE ic.item_id = i.item_id ORDER BY c.color_id) AS colors,
        i.found_time, fb.name AS found_building_name, au.user_name AS authority_name,
        i.current_status,
-       -- 招領期限：登記日（臺北時間）隔天起算 max_claim_days 天，期滿隔日 00:00 到期
+
        (date_trunc('day', i.record_time AT TIME ZONE 'Asia/Taipei')
         + make_interval(days => t.max_claim_days + 1)) AT TIME ZONE 'Asia/Taipei'
                                                        AS claim_deadline
@@ -16,9 +16,8 @@ LEFT JOIN users AS au       ON au.user_id = i.authority_id
 WHERE (i.name ILIKE '%保溫%' OR i.description ILIKE '%保溫%'
        OR i.location_description ILIKE '%保溫%' OR t.name ILIKE '%保溫%')
   AND i.current_status = ANY('{claiming}')
-  AND EXISTS (SELECT 1                     -- 物品有多個符合的顏色時也只出現一次
+  AND EXISTS (SELECT 1                     
               FROM item_colors AS ic JOIN color AS c ON c.color_id = ic.color_id
               WHERE ic.item_id = i.item_id AND c.color_name = ANY('{黑色}'))
 ORDER BY i.record_time DESC, i.item_id DESC
 LIMIT 20 OFFSET 0;
--- 分頁另以 SELECT COUNT(*) FROM (SELECT 1 ... LIMIT 1001) 計算總筆數，最多數到 1,001 筆
