@@ -58,6 +58,7 @@
 
 | 檔案 | 內容 |
 | --- | --- |
+| `db/lostfound.backup` | PostgreSQL 完整備份（`pg_dump -Fc`，含 schema 與 19 張表的資料），內容同下兩列 |
 | `db/schema.sql` | PostgreSQL 建表指令（含 constraint、index） |
 | `data/db_csv/` | PostgreSQL 19 張表的完整資料（CSV），用 `db/import_csv.sh` 匯入 |
 | `data/user_events.jsonl` | MongoDB `user_event` collection 的資料，用 `nosql/import_user_events.py` 匯入 |
@@ -67,6 +68,13 @@ Docker 啟動時會自動匯入 PostgreSQL 的部分。若要匯入到其他 Pos
 ```bash
 psql "<連線字串>" -f db/schema.sql
 ./db/import_csv.sh "<連線字串>"
+```
+
+或用備份檔還原到一個空的資料庫（需 PostgreSQL 17 以上的 `pg_restore`）：
+
+```bash
+createdb lostfound
+pg_restore --no-owner -d lostfound db/lostfound.backup
 ```
 
 MongoDB 的部分也會在 Docker 第一次啟動時自動匯入（`nosql/mongo-init.sh`：匯入 `user_event` collection 並建立索引），之後網站上的搜尋、瀏覽販售商品會繼續寫入新的紀錄。查看資料與執行 NoSQL 分析：
