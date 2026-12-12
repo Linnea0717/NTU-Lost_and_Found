@@ -681,7 +681,7 @@
 
 `SELLING_ITEM` 以 `(item_id, session_id)` 作為主鍵，其非鍵屬性 `selling_name`、`photo_url` 與 `price` 描述的是「某件物品在某個場次中的刊登內容」。一件物品在某場次未售出後，可以在其他場次以不同的名稱、照片或價格重新上架，這些屬性必須同時由物品與場次決定，而非只由任一決定。反之，只取決於物品的屬性（例如物品名稱）或只取決於場次的屬性（例如場次的開始與結束時間、負責的保管單位）都沒有放在 `SELLING_ITEM`，而是分別保留在 `ITEM` 與 `SELLING_SESSION`，避免形成 $"item_id" -> "name"$ 或 $"session_id" -> "start_time"$ 這類部分相依。
 
-`ITEM_STATUS` 以 `(item_id, last_update_time)` 作為主鍵，唯一的非鍵屬性 `status` 表示物品在某個時間點的狀態，必須由完整的主鍵決定；物品本身的資料則不在此關聯中重複記錄。`NOTIFICATION` 除了主鍵 `notification_id`，`(track_id, item_id)` 也是候選鍵，`notify_date` 是某筆追蹤對某件物品發出通知的時間，由兩者共同決定。至於 `ITEM_COLORS` 與三個 `TRACK_ITEM_*` 關聯，所有屬性皆屬於主鍵，沒有非鍵屬性，自然滿足 2NF。
+`ITEM_STATUS` 以 `(item_id, last_update_time)` 作為主鍵，唯一的非鍵屬性 `status` 表示物品在某個時間點的狀態，必須由完整的主鍵決定；物品本身的資料則不在此關聯中重複記錄。`NOTIFICATION` 除了主鍵 `notification_id`，`(track_id, item_id)` 也是候選鍵，`notify_date` 是某筆追蹤對某件物品發出通知的時間，由兩者共同決定。至於 `ITEM_COLORS` 與四個 `TRACK_ITEM_*` 關聯，所有屬性皆屬於主鍵，沒有非鍵屬性，自然滿足 2NF。
 
 === 3NF
 
