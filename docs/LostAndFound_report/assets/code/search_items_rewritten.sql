@@ -7,8 +7,7 @@ SELECT i.item_id, i.name, t.name AS type_name,
        i.current_status,
        -- 招領期限：登記日（臺北時間）隔天起算 max_claim_days 天，期滿隔日 00:00 到期
        (date_trunc('day', i.record_time AT TIME ZONE 'Asia/Taipei')
-        + make_interval(days => t.max_claim_days + 1)) AT TIME ZONE 'Asia/Taipei'
-                                                       AS claim_deadline
+        + make_interval(days => t.max_claim_days + 1)) AT TIME ZONE 'Asia/Taipei' AS claim_deadline
 FROM item AS i
 LEFT JOIN type AS t         ON t.type_id = i.type_id
 LEFT JOIN building AS fb    ON fb.building_id = i.found_building_id
