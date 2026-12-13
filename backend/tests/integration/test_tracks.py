@@ -333,7 +333,8 @@ def test_update_computes_expiry_from_original_creation_day_in_taipei(
     expires_at: str,
 ) -> None:
     track_id = create_track(client, member)["track_id"]
-    set_track(test_db, track_id, created_at=created_at)
+    # 先把 expires_at 移到建立時間之後，否則違反 expires_at > created_at
+    set_track(test_db, track_id, expires_at="2099-12-31T00:00:00+08:00", created_at=created_at)
 
     res = put_track(client, member, track_id, duration_days=10)
     assert res.status_code == 200, res.json()
@@ -353,7 +354,12 @@ def test_track_past_expiry_counts_as_expired_before_the_job_runs(
     client: TestClient, member: dict[str, str], test_db: psycopg.Connection[Any]
 ) -> None:
     track_id = create_track(client, member)["track_id"]
-    set_track(test_db, track_id, expires_at="2026-01-01T00:00:00+08:00")
+    set_track(
+        test_db,
+        track_id,
+        created_at="2025-12-01T00:00:00+08:00",
+        expires_at="2026-01-01T00:00:00+08:00",
+    )
     assert_error(put_track(client, member, track_id, duration_days=180), 409, "TRACK_EXPIRED")
 
 

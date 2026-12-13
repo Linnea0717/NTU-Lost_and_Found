@@ -297,7 +297,12 @@ def test_matching_active_and_paused_tracks_become_found(
     )
     set_track(test_db, unchanged["expired"][0], status="expired")
     # expires_at 已過、排程尚未轉為 expired：視為到期，不設為 found
-    set_track(test_db, unchanged["past_expiry"][0], expires_at="2026-01-01T00:00:00+08:00")
+    set_track(
+        test_db,
+        unchanged["past_expiry"][0],
+        created_at="2025-12-01T00:00:00+08:00",
+        expires_at="2026-01-01T00:00:00+08:00",
+    )
 
     item_id = create_item(client, owner, created)
     code = claim_code(client, member)["claim_code"]

@@ -163,7 +163,8 @@ CREATE TABLE member_track (
               REFERENCES users(user_id) ON DELETE CASCADE ON UPDATE CASCADE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   expires_at  TIMESTAMPTZ NOT NULL,
-  status      VARCHAR(20) NOT NULL CHECK (status IN ('active', 'paused', 'expired', 'found'))
+  status      VARCHAR(20) NOT NULL CHECK (status IN ('active', 'paused', 'expired', 'found')),
+  CHECK (expires_at > created_at)
 );
 
 CREATE TABLE track_item_types (
